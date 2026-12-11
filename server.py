@@ -1,0 +1,167 @@
+"""Run SeeTheVibe on a loopback interface with a selected local workspace."""
+
+import argparse
+import json
+import mimetypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import secrets
+import sys
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from agent import Agent
+from workspace import RequestError, Workspace
+
+APP_DIR = Path(__file__).resolve().parent
+DIST = APP_DIR / "web" / "dist"
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port, workspace, agent):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.workspace = workspace
+        self.agent = agent
+        self.token = secrets.token_urlsafe(32)
+        self.hosts = {f"{host}:{self.server_port}" for host in ("127.0.0.1", "localhost")}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.handle_request("GET")
+
+    def do_POST(self):
+        self.handle_request("POST")
+
+    def handle_request(self, method):
+        try:
+            host = self.headers.get("Host", "")
+            if host not in self.server.hosts:
+                raise RequestError("Use the local SeeTheVibe address.", 403)
+            route = urlsplit(self.path)
+            if route.path.startswith("/api/"):
+                if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                    raise RequestError("Use the SeeTheVibe workspace tab.", 403)
+                if not secrets.compare_digest(self.headers.get("X-Threadline-Token", "").encode(), self.server.token.encode()):
+                    raise RequestError("Reload the workspace tab to reconnect.", 403)
+                if method == "POST" and self.headers.get("Origin") not in (None, f"http://{host}"):
+                    raise RequestError("Use the SeeTheVibe workspace tab.", 403)
+                result = self.api(method, route.path, parse_qs(route.query))
+                self.send_json(200, result)
+            elif method == "GET":
+                self.asset(route.path)
+            else:
+                raise RequestError("Page not found.", 404)
+        except RequestError as exc:
+            self.send_json(exc.status, {"error": str(exc)})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (ValueError, KeyError, TypeError, RecursionError) as exc:
+            self.log_error("Invalid request or analysis (%s)", type(exc).__name__)
+            self.send_json(400, {"error": "The request or CodeBoarding analysis could not be read."})
+        except OSError as exc:
+            self.log_error("Workspace operation failed (%s)", type(exc).__name__)
+            self.send_json(500, {"error": "The workspace file could not be accessed."})
+
+    def api(self, method, route, query):
+        workspace, agent = self.server.workspace, self.server.agent
+        if method == "GET":
+            with workspace.lock:
+                analysis = workspace.analysis
+                if route == "/api/workspace":
+                    return dict(name=workspace.root.name, analysis=str(workspace.analysis_path),
+                                description=analysis.description, initial=analysis.initial,
+                                fileCount=len(analysis.files), generatedAt=analysis.generated_at,
+                                mode=agent.mode, model=agent.model if agent.key else "Local demo")
+                if route == "/api/graph":
+                    scope = query.get("scope", ["root"])[0]
+                    level = query.get("level", ["components"])[0]
+                    file = query.get("file", [""])[0] if level == "symbols" else ""
+                    if scope not in analysis.scopes or level not in ("components", "files", "symbols"):
+                        raise RequestError("This graph is not in the workspace.", 404)
+                    if level == "symbols" and file not in analysis.files:
+                        raise RequestError("Choose an indexed file first.", 404)
+                    return analysis.graph(scope, level, file)
+                if route == "/api/source":
+                    path = query.get("path", [""])[0]
+                    return workspace.read(path).response(path)
+        else:
+            body = self.read_json()
+            if route == "/api/save":
+                return workspace.save(body.get("path"), body.get("version"), body.get("content"))
+            if route == "/api/reload":
+                workspace.reload()
+                return {"ok": True}
+            if route == "/api/chat":
+                return agent.respond(workspace, body)
+            if route == "/api/apply":
+                return workspace.apply(body.get("id"))
+        raise RequestError("Unknown workspace operation.", 404)
+
+    def read_json(self):
+        if self.headers.get_content_type() != "application/json":
+            raise RequestError("Expected a JSON request.", 415)
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= 1_600_000:
+            raise RequestError("This request is empty or too large.", 413)
+        data = json.loads(self.rfile.read(size))
+        if not isinstance(data, dict):
+            raise RequestError("Expected a JSON object.")
+        return data
+
+    def asset(self, route):
+        if route == "/":
+            file = DIST / "index.html"
+            if not file.is_file():
+                raise RequestError("Run npm --prefix web run build from the project folder first.", 503)
+            data = file.read_text(encoding="utf-8").replace("__THREADLINE_TOKEN__", self.server.token).encode("utf-8")
+            mime = "text/html; charset=utf-8"
+        elif route.startswith("/assets/"):
+            file = DIST / "assets" / Path(unquote(route)).name
+            if not file.is_file():
+                raise RequestError("Asset not found.", 404)
+            data = file.read_bytes()
+            mime = mimetypes.guess_type(file)[0] or "application/octet-stream"
+        else:
+            raise RequestError("Page not found.", 404)
+        self.send_bytes(200, mime, data)
+
+    def send_json(self, status, payload):
+        self.send_bytes(status, "application/json; charset=utf-8", json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+    def send_bytes(self, status, mime, data):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", type=Path, default=APP_DIR.parent / "CodeBoarding")
+    parser.add_argument("--analysis", type=Path, help="Path to analysis.json inside or outside the workspace.")
+    parser.add_argument("--port", type=int, default=7618)
+    parser.add_argument("--demo", action="store_true", help="Use the local demo even if an OpenAI key is configured.")
+    args = parser.parse_args()
+    analysis_path = (args.analysis or args.workspace / ".codeboarding" / "analysis.json").resolve()
+    try:
+        workspace = Workspace(args.workspace, analysis_path)
+        agent = Agent(args.demo)
+        with Server(args.port, workspace, agent) as server:
+            print(f"SeeTheVibe · http://127.0.0.1:{server.server_port} · {workspace.root.name} · {agent.mode}", flush=True)
+            server.serve_forever()
+    except KeyboardInterrupt:
+        return 0
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"SeeTheVibe could not start with {analysis_path}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
