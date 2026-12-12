@@ -7,16 +7,17 @@ export type NodeItem = {
 }
 export type EdgeItem = {
   id: string; title: string; label: string; detail: string; refs: Reference[]; kind: 'edge';
-  source: string; target: string; count: number;
+  source: string; target: string; count: number; runtime?: boolean;
 }
-export type Item = NodeItem | EdgeItem
+export type StepItem = { id: string; title: string; detail: string; refs: Reference[]; kind: 'step' }
+export type Item = NodeItem | EdgeItem | StepItem
 export type GraphLocation = { scope: string; level: Level; file?: string }
 export type Graph = GraphLocation & {
   nodes: NodeItem[]; edges: EdgeItem[]; breadcrumbs: { id: string; title: string }[]; detail: string; childCount: number;
 }
 export type WorkspaceInfo = {
   name: string; description: string; analysis: string; generatedAt: string;
-  fileCount: number; mode: 'demo' | 'openai'; model: string;
+  fileCount: number; mode: 'demo' | 'openai'; model: string; replay: boolean; studyLog?: boolean; studyMessages?: boolean;
 }
 export type Source = { path: string; content: string; version: string; stale: boolean }
 export type Document = Source & { original: string }
@@ -26,6 +27,32 @@ export type SentAnnotation = { id: string; title: string; kind: Item['kind']; de
 export type Proposal = { id: string; path: string; diff: string[] }
 export type Reply = { message: string; proposals: Proposal[]; rejected: number; annotations: SentAnnotation[] }
 export type Turn = { id: string; message: string; attachments: Annotation[]; reply?: Reply; error?: string }
+
+export type Statistics = { min?: number | null; max?: number | null; mean?: number | null; nonfinite?: number; sampled?: number }
+export type Value = {
+  kind: 'scalar' | 'text' | 'array' | 'sequence' | 'mapping' | 'object' | 'table'; type: string; text?: string; length?: number;
+  shape?: number[]; dtype?: string; stats?: Statistics; preview?: (number | null)[]; image?: number;
+  series?: (number | null)[]; rows?: (number | string | null)[][]; columns?: { name: string; dtype: string }[]; items?: Value[]; entries?: { key: string; value: Value }[]; fields?: Named[];
+}
+export type Named = { name: string; value: Value }
+export type RunEvent = {
+  id: number; parent: number | null; depth: number; file: string; name: string; line: number; site: number | null;
+  args: Named[]; result: Value | null; changed: Named[]; locals: Named[]; ms: number; raised?: boolean; thread?: string;
+  lines?: LineStep[]; linesTruncated?: boolean; localsDropped?: boolean; exception?: string;
+  symbol: string | null; owners: string[]; indexed: boolean;
+}
+export type LineStep = { line: number; changes: Named[]; times?: number }
+export type RunOutput = { event: number | null; after: number; stream: 'stdout' | 'stderr'; text: string }
+export type RunTotal = { file: string; name: string; count: number; symbol: string | null; owners: string[]; indexed: boolean }
+export type Comparison = {
+  recordedAt: string; calls: { file: string; name: string; before: number; after: number }[]; hidden: number; edited: string[];
+  status: string[]; printed: string[]; durationMs: number[];
+}
+export type Run = {
+  available: boolean; canRun: boolean; command: string; stale: boolean; stamp: string; recordedAt: string; status: 'completed' | 'failed';
+  error: { type: string; message: string; file: string | null; line: number | null; event: number | null } | null;
+  durationMs: number; events: RunEvent[]; sources: Record<string, Record<string, string>>; trimmed: boolean; comparison: Comparison | null; output: RunOutput[]; images: string[]; totals: RunTotal[]; dropped: number;
+}
 
 export function itemTitle(item: Item) {
   return item.kind === 'edge' ? item.label : item.title

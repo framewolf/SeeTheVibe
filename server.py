@@ -10,6 +10,8 @@ import sys
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from agent import Agent
+from runtime import Runtime
+from study import StudyLog
 from workspace import RequestError, Workspace
 
 APP_DIR = Path(__file__).resolve().parent
@@ -19,10 +21,12 @@ DIST = APP_DIR / "web" / "dist"
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, workspace, agent):
+    def __init__(self, port, workspace, agent, runtime, study=None):
         super().__init__(("127.0.0.1", port), Handler)
         self.workspace = workspace
         self.agent = agent
+        self.runtime = runtime
+        self.study = study
         self.token = secrets.token_urlsafe(32)
         self.hosts = {f"{host}:{self.server_port}" for host in ("127.0.0.1", "localhost")}
 
@@ -65,7 +69,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": "The workspace file could not be accessed."})
 
     def api(self, method, route, query):
-        workspace, agent = self.server.workspace, self.server.agent
+        workspace, agent, runtime = self.server.workspace, self.server.agent, self.server.runtime
+        if route.startswith("/api/trace") and not runtime:
+            raise RequestError("Run replay is turned off for this workspace.", 404)
+        if method == "GET" and route == "/api/trace":
+            return runtime.snapshot()
         if method == "GET":
             with workspace.lock:
                 analysis = workspace.analysis
@@ -73,7 +81,8 @@ class Handler(BaseHTTPRequestHandler):
                     return dict(name=workspace.root.name, analysis=str(workspace.analysis_path),
                                 description=analysis.description, initial=analysis.initial,
                                 fileCount=len(analysis.files), generatedAt=analysis.generated_at,
-                                mode=agent.mode, model=agent.model if agent.key else "Local demo")
+                                mode=agent.mode, model=agent.model if agent.key else "Local demo",
+                                replay=bool(runtime), studyLog=bool(self.server.study), studyMessages=bool(self.server.study and self.server.study.messages))
                 if route == "/api/graph":
                     scope = query.get("scope", ["root"])[0]
                     level = query.get("level", ["components"])[0]
@@ -97,6 +106,10 @@ class Handler(BaseHTTPRequestHandler):
                 return agent.respond(workspace, body)
             if route == "/api/apply":
                 return workspace.apply(body.get("id"))
+            if route == "/api/trace/run":
+                return runtime.record()
+            if route == "/api/log" and self.server.study:
+                return self.server.study.append(body)
         raise RequestError("Unknown workspace operation.", 404)
 
     def read_json(self):
@@ -147,12 +160,22 @@ def main():
     parser.add_argument("--analysis", type=Path, help="Path to analysis.json inside or outside the workspace.")
     parser.add_argument("--port", type=int, default=7618)
     parser.add_argument("--demo", action="store_true", help="Use the local demo even if an OpenAI key is configured.")
+    parser.add_argument("--run", default="", metavar="COMMAND", help="Script and arguments to record as a run, relative to the workspace, such as \"main.py --epochs 20\".")
+    parser.add_argument("--trace", type=Path, help="Path of the recorded run. Defaults to .seethevibe/trace.json in the workspace.")
+    parser.add_argument("--python", default=sys.executable, help="Interpreter that executes recorded runs.")
+    parser.add_argument("--run-limit", type=int, default=300, metavar="SECONDS", help="Longest recorded run in seconds; 0 removes the limit.")
+    parser.add_argument("--no-replay", action="store_true", help="Hide the run replay, for example as the baseline condition of a study.")
+    parser.add_argument("--study-log", type=Path, metavar="FOLDER", help="Record interaction events of each browser session in this folder.")
+    parser.add_argument("--study-log-messages", action="store_true", help="Also record the text of chat messages in the study log.")
     args = parser.parse_args()
     analysis_path = (args.analysis or args.workspace / ".codeboarding" / "analysis.json").resolve()
     try:
         workspace = Workspace(args.workspace, analysis_path)
         agent = Agent(args.demo)
-        with Server(args.port, workspace, agent) as server:
+        trace_path = (args.trace or workspace.root / ".seethevibe" / "trace.json").resolve()
+        runtime = None if args.no_replay else Runtime(workspace, trace_path, args.run, args.python, args.run_limit)
+        study = StudyLog(args.study_log.resolve(), args.study_log_messages) if args.study_log else None
+        with Server(args.port, workspace, agent, runtime, study) as server:
             print(f"SeeTheVibe · http://127.0.0.1:{server.server_port} · {workspace.root.name} · {agent.mode}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

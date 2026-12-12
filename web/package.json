@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "demo": "playwright test --config demo/playwright.config.ts"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "6.0.3",

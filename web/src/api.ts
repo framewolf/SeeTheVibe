@@ -1,6 +1,6 @@
 import type { GraphLocation } from './types'
 
-const token = document.querySelector<HTMLMetaElement>('meta[name="threadline-token"]')?.content || ''
+export const token = document.querySelector<HTMLMetaElement>('meta[name="threadline-token"]')?.content || ''
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api/${path}`, {

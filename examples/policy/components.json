@@ -1,0 +1,9 @@
+{
+  "description": "A small vision policy: render a camera frame, crop and resize it, and steer toward a red target.",
+  "components": [
+    {"name": "Entry point", "description": "Runs the observe and act loop and prints each action.", "files": ["main.py"]},
+    {"name": "Camera", "description": "Renders synthetic RGB frames of the scene.", "files": ["camera.py"]},
+    {"name": "Preprocess", "description": "Crops, resizes, and converts frames into policy inputs.", "files": ["preprocess.py"]},
+    {"name": "Policy", "description": "Computes an attention map over the input and turns it into a steering action.", "files": ["policy.py"]}
+  ]
+}

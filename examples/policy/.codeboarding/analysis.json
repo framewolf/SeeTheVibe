@@ -1,0 +1,379 @@
+{
+ "description": "A small vision policy: render a camera frame, crop and resize it, and steer toward a red target.",
+ "metadata": {
+  "generated_at": "2026-12-11T16:32:35+00:00",
+  "generator": "SeeTheVibe indexer"
+ },
+ "components": [
+  {
+   "component_id": "1",
+   "name": "Entry point",
+   "description": "Runs the observe and act loop and prints each action.",
+   "file_methods": [
+    "main.observe",
+    "main.main"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "main.observe",
+     "reference_file": "main.py",
+     "reference_start_line": 10,
+     "reference_end_line": 14
+    },
+    {
+     "qualified_name": "main.main",
+     "reference_file": "main.py",
+     "reference_start_line": 17,
+     "reference_end_line": 24
+    }
+   ]
+  },
+  {
+   "component_id": "2",
+   "name": "Camera",
+   "description": "Renders synthetic RGB frames of the scene.",
+   "file_methods": [
+    "camera.render"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "camera.render",
+     "reference_file": "camera.py",
+     "reference_start_line": 6,
+     "reference_end_line": 15
+    }
+   ]
+  },
+  {
+   "component_id": "3",
+   "name": "Preprocess",
+   "description": "Crops, resizes, and converts frames into policy inputs.",
+   "file_methods": [
+    "preprocess.crop",
+    "preprocess.resize",
+    "preprocess.to_tensor"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "preprocess.crop",
+     "reference_file": "preprocess.py",
+     "reference_start_line": 6,
+     "reference_end_line": 7
+    },
+    {
+     "qualified_name": "preprocess.resize",
+     "reference_file": "preprocess.py",
+     "reference_start_line": 10,
+     "reference_end_line": 14
+    },
+    {
+     "qualified_name": "preprocess.to_tensor",
+     "reference_file": "preprocess.py",
+     "reference_start_line": 17,
+     "reference_end_line": 19
+    }
+   ]
+  },
+  {
+   "component_id": "4",
+   "name": "Policy",
+   "description": "Computes an attention map over the input and turns it into a steering action.",
+   "file_methods": [
+    "policy.Policy",
+    "policy.Policy.__init__",
+    "policy.Policy.attention",
+    "policy.Policy.act"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "policy.Policy",
+     "reference_file": "policy.py",
+     "reference_start_line": 6,
+     "reference_end_line": 19
+    }
+   ]
+  }
+ ],
+ "components_relations": [
+  {
+   "src_id": "1",
+   "dst_id": "4",
+   "src_name": "Entry point",
+   "dst_name": "Policy",
+   "relation": "calls Policy, act",
+   "evidence": "2 call sites",
+   "key_edges": [
+    {
+     "source": "main.main",
+     "target": "policy.Policy.__init__",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 21,
+       "column": 13
+      }
+     ]
+    },
+    {
+     "source": "main.main",
+     "target": "policy.Policy.act",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 23,
+       "column": 17
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "2",
+   "src_name": "Entry point",
+   "dst_name": "Camera",
+   "relation": "calls render",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "main.observe",
+     "target": "camera.render",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 12,
+       "column": 12
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "3",
+   "src_name": "Entry point",
+   "dst_name": "Preprocess",
+   "relation": "calls crop, resize, to_tensor",
+   "evidence": "3 call sites",
+   "key_edges": [
+    {
+     "source": "main.observe",
+     "target": "preprocess.crop",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 13,
+       "column": 11
+      }
+     ]
+    },
+    {
+     "source": "main.observe",
+     "target": "preprocess.resize",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 14,
+       "column": 21
+      }
+     ]
+    },
+    {
+     "source": "main.observe",
+     "target": "preprocess.to_tensor",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 14,
+       "column": 11
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "files": {
+  "camera.py": {
+   "content_hash": "c0b535dd7407e54e",
+   "methods": {}
+  },
+  "main.py": {
+   "content_hash": "aaa88bdfa29826f2",
+   "methods": {}
+  },
+  "policy.py": {
+   "content_hash": "715aa0fefaa3c00e",
+   "methods": {}
+  },
+  "preprocess.py": {
+   "content_hash": "30ff22613d50fd85",
+   "methods": {}
+  }
+ },
+ "methods_index": {
+  "camera.render": {
+   "file_path": "camera.py",
+   "qualified_name": "camera.render",
+   "start_line": 6,
+   "end_line": 15,
+   "type": "function"
+  },
+  "main.observe": {
+   "file_path": "main.py",
+   "qualified_name": "main.observe",
+   "start_line": 10,
+   "end_line": 14,
+   "type": "function"
+  },
+  "main.main": {
+   "file_path": "main.py",
+   "qualified_name": "main.main",
+   "start_line": 17,
+   "end_line": 24,
+   "type": "function"
+  },
+  "policy.Policy": {
+   "file_path": "policy.py",
+   "qualified_name": "policy.Policy",
+   "start_line": 6,
+   "end_line": 19,
+   "type": "class"
+  },
+  "policy.Policy.__init__": {
+   "file_path": "policy.py",
+   "qualified_name": "policy.Policy.__init__",
+   "start_line": 7,
+   "end_line": 8,
+   "type": "method"
+  },
+  "policy.Policy.attention": {
+   "file_path": "policy.py",
+   "qualified_name": "policy.Policy.attention",
+   "start_line": 10,
+   "end_line": 12,
+   "type": "method"
+  },
+  "policy.Policy.act": {
+   "file_path": "policy.py",
+   "qualified_name": "policy.Policy.act",
+   "start_line": 14,
+   "end_line": 19,
+   "type": "method"
+  },
+  "preprocess.crop": {
+   "file_path": "preprocess.py",
+   "qualified_name": "preprocess.crop",
+   "start_line": 6,
+   "end_line": 7,
+   "type": "function"
+  },
+  "preprocess.resize": {
+   "file_path": "preprocess.py",
+   "qualified_name": "preprocess.resize",
+   "start_line": 10,
+   "end_line": 14,
+   "type": "function"
+  },
+  "preprocess.to_tensor": {
+   "file_path": "preprocess.py",
+   "qualified_name": "preprocess.to_tensor",
+   "start_line": 17,
+   "end_line": 19,
+   "type": "function"
+  }
+ },
+ "edges": [
+  [
+   "main.main",
+   "main.observe",
+   [
+    [
+     23,
+     28
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.main",
+   "policy.Policy.__init__",
+   [
+    [
+     21,
+     13
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.main",
+   "policy.Policy.act",
+   [
+    [
+     23,
+     17
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.observe",
+   "camera.render",
+   [
+    [
+     12,
+     12
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.observe",
+   "preprocess.crop",
+   [
+    [
+     13,
+     11
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.observe",
+   "preprocess.resize",
+   [
+    [
+     14,
+     21
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.observe",
+   "preprocess.to_tensor",
+   [
+    [
+     14,
+     11
+    ]
+   ],
+   ""
+  ],
+  [
+   "policy.Policy.act",
+   "policy.Policy.attention",
+   [
+    [
+     16,
+     18
+    ]
+   ],
+   ""
+  ]
+ ]
+}

@@ -4,3 +4,7 @@ web/node_modules/
 web/dist/
 web/playwright-report/
 web/test-results/
+.seethevibe/
+web/demo-results/
+study-logs/
+study-summary.csv

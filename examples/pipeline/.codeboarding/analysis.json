@@ -1,0 +1,513 @@
+{
+ "description": "A small training pipeline: load a heating-energy table, standardize the features, fit a linear model with early stopping, and score it on held-out rows.",
+ "metadata": {
+  "generated_at": "2026-12-11T15:46:40+00:00",
+  "generator": "SeeTheVibe indexer"
+ },
+ "components": [
+  {
+   "component_id": "1",
+   "name": "Entry point",
+   "description": "Parses the command line and runs the pipeline stages in order.",
+   "file_methods": [
+    "main.report",
+    "main.main"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "main.report",
+     "reference_file": "main.py",
+     "reference_start_line": 12,
+     "reference_end_line": 14
+    },
+    {
+     "qualified_name": "main.main",
+     "reference_file": "main.py",
+     "reference_start_line": 17,
+     "reference_end_line": 31
+    }
+   ]
+  },
+  {
+   "component_id": "2",
+   "name": "Data",
+   "description": "Reads the CSV table, splits it into training and validation rows, and standardizes feature columns.",
+   "file_methods": [
+    "data.load_csv",
+    "data.split",
+    "preprocess.normalize"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "data.load_csv",
+     "reference_file": "data.py",
+     "reference_start_line": 6,
+     "reference_end_line": 14
+    },
+    {
+     "qualified_name": "data.split",
+     "reference_file": "data.py",
+     "reference_start_line": 17,
+     "reference_end_line": 20
+    },
+    {
+     "qualified_name": "preprocess.normalize",
+     "reference_file": "preprocess.py",
+     "reference_start_line": 4,
+     "reference_end_line": 14
+    }
+   ]
+  },
+  {
+   "component_id": "3",
+   "name": "Train",
+   "description": "Fits the linear model with gradient descent and stops when the validation loss stops improving.",
+   "file_methods": [
+    "early_stopping.EarlyStopping",
+    "early_stopping.EarlyStopping.__init__",
+    "early_stopping.EarlyStopping.step",
+    "train.predict",
+    "train.validation_loss",
+    "train.gradient_step",
+    "train.train_loop"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "early_stopping.EarlyStopping",
+     "reference_file": "early_stopping.py",
+     "reference_start_line": 4,
+     "reference_end_line": 18
+    },
+    {
+     "qualified_name": "train.predict",
+     "reference_file": "train.py",
+     "reference_start_line": 6,
+     "reference_end_line": 8
+    },
+    {
+     "qualified_name": "train.validation_loss",
+     "reference_file": "train.py",
+     "reference_start_line": 11,
+     "reference_end_line": 13
+    }
+   ]
+  },
+  {
+   "component_id": "4",
+   "name": "Evaluate",
+   "description": "Computes error metrics of the trained model on held-out rows.",
+   "file_methods": [
+    "evaluate.mean_squared_error",
+    "evaluate.mean_absolute_error",
+    "evaluate.evaluate"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "evaluate.mean_squared_error",
+     "reference_file": "evaluate.py",
+     "reference_start_line": 6,
+     "reference_end_line": 7
+    },
+    {
+     "qualified_name": "evaluate.mean_absolute_error",
+     "reference_file": "evaluate.py",
+     "reference_start_line": 10,
+     "reference_end_line": 11
+    },
+    {
+     "qualified_name": "evaluate.evaluate",
+     "reference_file": "evaluate.py",
+     "reference_start_line": 17,
+     "reference_end_line": 20
+    }
+   ]
+  }
+ ],
+ "components_relations": [
+  {
+   "src_id": "4",
+   "dst_id": "3",
+   "src_name": "Evaluate",
+   "dst_name": "Train",
+   "relation": "calls predict",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "evaluate.evaluate",
+     "target": "train.predict",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 19,
+       "column": 18
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "2",
+   "src_name": "Entry point",
+   "dst_name": "Data",
+   "relation": "calls load_csv, split, normalize",
+   "evidence": "4 call sites",
+   "key_edges": [
+    {
+     "source": "main.main",
+     "target": "data.load_csv",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 24,
+       "column": 24
+      }
+     ]
+    },
+    {
+     "source": "main.main",
+     "target": "data.split",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 25,
+       "column": 27
+      }
+     ]
+    },
+    {
+     "source": "main.main",
+     "target": "preprocess.normalize",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 26,
+       "column": 20
+      },
+      {
+       "line": 27,
+       "column": 18
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "4",
+   "src_name": "Entry point",
+   "dst_name": "Evaluate",
+   "relation": "calls evaluate",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "main.main",
+     "target": "evaluate.evaluate",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 30,
+       "column": 14
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "3",
+   "src_name": "Entry point",
+   "dst_name": "Train",
+   "relation": "calls train_loop",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "main.main",
+     "target": "train.train_loop",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 28,
+       "column": 23
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "files": {
+  "data.py": {
+   "content_hash": "7b3298a40eecc9aa",
+   "methods": {}
+  },
+  "early_stopping.py": {
+   "content_hash": "503a50178f62f511",
+   "methods": {}
+  },
+  "evaluate.py": {
+   "content_hash": "ed1a03bf8a80b319",
+   "methods": {}
+  },
+  "main.py": {
+   "content_hash": "37edea9959aa4520",
+   "methods": {}
+  },
+  "preprocess.py": {
+   "content_hash": "e527d5fcca1effc8",
+   "methods": {}
+  },
+  "train.py": {
+   "content_hash": "40169e1bde531e9f",
+   "methods": {}
+  }
+ },
+ "methods_index": {
+  "data.load_csv": {
+   "file_path": "data.py",
+   "qualified_name": "data.load_csv",
+   "start_line": 6,
+   "end_line": 14,
+   "type": "function"
+  },
+  "data.split": {
+   "file_path": "data.py",
+   "qualified_name": "data.split",
+   "start_line": 17,
+   "end_line": 20,
+   "type": "function"
+  },
+  "early_stopping.EarlyStopping": {
+   "file_path": "early_stopping.py",
+   "qualified_name": "early_stopping.EarlyStopping",
+   "start_line": 4,
+   "end_line": 18,
+   "type": "class"
+  },
+  "early_stopping.EarlyStopping.__init__": {
+   "file_path": "early_stopping.py",
+   "qualified_name": "early_stopping.EarlyStopping.__init__",
+   "start_line": 5,
+   "end_line": 9,
+   "type": "method"
+  },
+  "early_stopping.EarlyStopping.step": {
+   "file_path": "early_stopping.py",
+   "qualified_name": "early_stopping.EarlyStopping.step",
+   "start_line": 11,
+   "end_line": 18,
+   "type": "method"
+  },
+  "evaluate.mean_squared_error": {
+   "file_path": "evaluate.py",
+   "qualified_name": "evaluate.mean_squared_error",
+   "start_line": 6,
+   "end_line": 7,
+   "type": "function"
+  },
+  "evaluate.mean_absolute_error": {
+   "file_path": "evaluate.py",
+   "qualified_name": "evaluate.mean_absolute_error",
+   "start_line": 10,
+   "end_line": 11,
+   "type": "function"
+  },
+  "evaluate.evaluate": {
+   "file_path": "evaluate.py",
+   "qualified_name": "evaluate.evaluate",
+   "start_line": 17,
+   "end_line": 20,
+   "type": "function"
+  },
+  "main.report": {
+   "file_path": "main.py",
+   "qualified_name": "main.report",
+   "start_line": 12,
+   "end_line": 14,
+   "type": "function"
+  },
+  "main.main": {
+   "file_path": "main.py",
+   "qualified_name": "main.main",
+   "start_line": 17,
+   "end_line": 31,
+   "type": "function"
+  },
+  "preprocess.normalize": {
+   "file_path": "preprocess.py",
+   "qualified_name": "preprocess.normalize",
+   "start_line": 4,
+   "end_line": 14,
+   "type": "function"
+  },
+  "train.predict": {
+   "file_path": "train.py",
+   "qualified_name": "train.predict",
+   "start_line": 6,
+   "end_line": 8,
+   "type": "function"
+  },
+  "train.validation_loss": {
+   "file_path": "train.py",
+   "qualified_name": "train.validation_loss",
+   "start_line": 11,
+   "end_line": 13,
+   "type": "function"
+  },
+  "train.gradient_step": {
+   "file_path": "train.py",
+   "qualified_name": "train.gradient_step",
+   "start_line": 16,
+   "end_line": 22,
+   "type": "function"
+  },
+  "train.train_loop": {
+   "file_path": "train.py",
+   "qualified_name": "train.train_loop",
+   "start_line": 25,
+   "end_line": 43,
+   "type": "function"
+  }
+ },
+ "edges": [
+  [
+   "evaluate.evaluate",
+   "train.predict",
+   [
+    [
+     19,
+     18
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.main",
+   "data.load_csv",
+   [
+    [
+     24,
+     24
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.main",
+   "data.split",
+   [
+    [
+     25,
+     27
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.main",
+   "evaluate.evaluate",
+   [
+    [
+     30,
+     14
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.main",
+   "preprocess.normalize",
+   [
+    [
+     26,
+     20
+    ],
+    [
+     27,
+     18
+    ]
+   ],
+   ""
+  ],
+  [
+   "main.main",
+   "train.train_loop",
+   [
+    [
+     28,
+     23
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.gradient_step",
+   "train.predict",
+   [
+    [
+     18,
+     64
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.train_loop",
+   "early_stopping.EarlyStopping.__init__",
+   [
+    [
+     29,
+     14
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.train_loop",
+   "early_stopping.EarlyStopping.step",
+   [
+    [
+     37,
+     15
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.train_loop",
+   "train.gradient_step",
+   [
+    [
+     32,
+     18
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.train_loop",
+   "train.validation_loss",
+   [
+    [
+     33,
+     15
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.validation_loss",
+   "train.predict",
+   [
+    [
+     12,
+     18
+    ]
+   ],
+   ""
+  ]
+ ]
+}

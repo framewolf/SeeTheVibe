@@ -27,6 +27,66 @@ python3 server.py --workspace demo-repo --demo
 - **다이어그램 첨부** · 노드나 엣지를 **Shift+클릭**해 채팅에 추가합니다. 다시 Shift+클릭하면 해제되고, 첨부 칩에 메모를 적을 수 있습니다.
 - **변경 검토** · AI가 제안한 수정은 diff를 확인한 뒤 적용합니다.
 
+## 실행 재생 (동적 분석)
+
+스크립트를 한 번 실행하면서 함수 호출, 입력과 출력 값, 출력문을 기록하고, 그 실행을 다이어그램 위에서 한 호출씩 재생합니다. 위의 `npm` 명령 두 개로 화면을 빌드한 뒤, 저장소에 포함된 예제로 확인할 수 있습니다.
+
+```bash
+python3 server.py --workspace examples/pipeline --run "main.py" --demo
+```
+
+다이어그램 위의 **Replay** 버튼을 누릅니다. 기록이 없으면 **Run and record**를 눌러 프로그램을 한 번 실행합니다. `examples/policy`는 이미지가 처리되는 과정을 보여 주는 예제이며 NumPy가 필요합니다.
+
+- **단계 보기** · 한 단계는 함수가 한 번 실행되는 것입니다. 무엇이 실행되는지, 무엇이 들어가고(Went in) 나왔는지(Came out), 지금까지 무엇이 출력되었는지를 보여 줍니다. 지도에서 주황색이 지금 실행 중인 부분입니다.
+- **코드에서 한 줄씩 보기** · Source 창이 실행 중인 함수로 이동하고, 각 줄 옆에 그 줄이 만든 값이나 이미지를 표시합니다.
+- **재생** · 기본 속도는 한 단계에 3초입니다. **Skip repeats**가 켜져 있으면 함수마다 처음과 마지막 실행만 재생합니다. <kbd>,</kbd> <kbd>.</kbd>로 한 단계씩 이동하고 <kbd>K</kbd>로 재생하거나 멈춥니다.
+- **질문하기** · **Ask about this**를 누르면 그 단계의 값과 코드가 채팅에 첨부됩니다.
+- **고친 뒤 비교** · 코드를 고치고 **Run again**을 누른 뒤 동작이 달라졌다면 **See what changed**에서 전후를 비교합니다.
+
+제한: 함수마다 200번, 실행마다 5,000단계, 단계마다 400줄까지 자세히 기록합니다. 큰 배열과 긴 목록은 일부만 비교하므로 작은 변경을 놓칠 수 있고, 역전파로 계산된 기울기는 표시하지 않습니다.
+
+기록은 워크스페이스의 `.seethevibe/trace.json`에 저장됩니다. 다른 인터프리터로 실행하려면 `--python <경로>`를 지정합니다. 서버 없이 기록하려면 다음 명령을 사용합니다.
+
+```bash
+python3 tracer.py --root <workspace> --output <workspace>/.seethevibe/trace.json <script> [arguments]
+```
+
+`--run`으로 지정한 스크립트는 서버를 실행한 사용자의 권한으로 실행되므로 신뢰하는 워크스페이스에서만 사용합니다.
+
+CodeBoarding 분석이 없는 Python 워크스페이스는 구문 트리만으로 호환 인덱스를 만들 수 있습니다.
+
+```bash
+python3 indexer.py --workspace <workspace>
+```
+
+## 데모 영상
+
+예제 파이프라인으로 실행 재생 과정을 자막과 함께 녹화합니다. 처음 한 번은 `web` 폴더에서 `npx playwright install chromium`으로 브라우저를 설치해야 합니다. 결과는 `web/demo-results/seethevibe-replay.webm`(1440×900, 약 1분)에 저장됩니다.
+
+```bash
+npm --prefix web run build
+npm --prefix web run demo
+```
+
+## 사용자 연구 기록
+
+`--study-log <폴더>`를 지정하면 브라우저 세션마다 상호작용 이벤트를 `<폴더>/<세션 ID>.jsonl`에 기록합니다. 기본값은 기록하지 않음입니다. 참가자, 과제, 조건은 주소에 붙여 전달합니다.
+
+```bash
+python3 server.py --workspace examples/pipeline --run "main.py" --demo --study-log study-logs
+```
+
+브라우저에서 `http://127.0.0.1:7618/?participant=P01&task=T1&condition=replay`를 엽니다.
+
+- **비교 조건** · 같은 명령에 `--no-replay`를 추가하면 실행 재생만 숨긴 기준 조건이 됩니다. 다이어그램, 편집기, 채팅은 그대로입니다. 주소에 적은 `condition`과 별도로, 실제로 재생 기능이 켜져 있었는지가 요약의 `replay` 열에 기록됩니다.
+- **기록하는 이벤트** · 다이어그램 이동과 선택, 첨부, 메시지 전송과 응답 시간, 제안된 변경의 미리보기·적용·취소, 저장, 파일 열기, 실행 기록과 재생 단계, 도움말, 탭 숨김과 복귀.
+- **메시지 내용** · 기본으로는 길이와 첨부 종류만 기록합니다. 내용까지 기록하려면 `--study-log-messages`를 추가합니다.
+- **요약** · 세션마다 과제 시간, 활성 시간(2분 넘는 공백과 탭 숨김 제외), 메시지 수, 평균 응답 시간, 적용한 변경 수, 첫 적용까지의 시간, 재생 단계 수 등을 CSV로 만듭니다.
+
+```bash
+python3 analyze_log.py study-logs --output study-summary.csv
+```
+
 ## 추후 계획
 
 GitHub 저장소 URL을 입력해 다른 프로젝트를 분석하고 다이어그램을 만드는 기능을 추가할 예정입니다.

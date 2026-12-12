@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { EditorState, Transaction } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import { EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
+import { Decoration, EditorView, WidgetType } from '@codemirror/view'
+import type { DecorationSet } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { cpp } from '@codemirror/lang-cpp'
 import { java } from '@codemirror/lang-java'
@@ -14,6 +15,45 @@ import { basename } from './types'
 import type { Document, Reference } from './types'
 
 export type Jump = { ref: Reference; count: number }
+export type RunMark = { path: string; line: number; kind: 'current' | 'site' | 'value'; text?: string; image?: string }
+
+/** A recorded value shown at the end of the line that produced it. */
+class ValueNote extends WidgetType {
+  constructor(readonly text: string, readonly image?: string) { super() }
+  eq(other: ValueNote) { return other.text === this.text && other.image === this.image }
+  toDOM() {
+    const note = document.createElement('span')
+    note.className = 'cm-run-value'
+    note.textContent = this.text
+    if (this.image) {
+      const image = document.createElement('img')
+      image.src = this.image
+      image.alt = ''
+      note.append(image)
+    }
+    return note
+  }
+}
+
+const setRunMarks = StateEffect.define<RunMark[]>()
+const runMarks = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    marks = marks.map(transaction.changes)
+    for (const effect of transaction.effects) {
+      if (!effect.is(setRunMarks)) continue
+      const lines = transaction.state.doc.lines
+      marks = Decoration.set(effect.value.filter(mark => mark.line >= 1 && mark.line <= lines)
+        .map(mark => {
+          const line = transaction.state.doc.line(mark.line)
+          return mark.kind === 'value' ? Decoration.widget({ widget: new ValueNote(mark.text || '', mark.image), side: 1 }).range(line.to)
+            : Decoration.line({ class: `cm-run-${mark.kind}` }).range(line.from)
+        }), true)
+    }
+    return marks
+  },
+  provide: field => EditorView.decorations.from(field),
+})
 
 const theme = EditorView.theme({
   '&': { height: '100%', color: '#282840', backgroundColor: '#fff', fontSize: '12.5px' },
@@ -26,6 +66,10 @@ const theme = EditorView.theme({
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { background: '#e3d9fc !important' },
   '.cm-line': { paddingLeft: '15px', paddingRight: '15px' },
   '.cm-foldGutter .cm-gutterElement': { minWidth: '10px' },
+  '.cm-line.cm-run-site': { backgroundColor: '#fff6ee', boxShadow: 'inset 3px 0 0 #f1c7a2' },
+  '.cm-line.cm-run-current': { backgroundColor: '#ffe7d3', boxShadow: 'inset 3px 0 0 #c2410c' },
+  '.cm-run-value': { display: 'inline-block', maxWidth: '100%', marginLeft: '14px', padding: '0 7px', borderRadius: '5px', backgroundColor: '#fff1e6', color: '#8a3a0b', fontSize: '11px', lineHeight: '1.6', whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  '.cm-run-value img': { display: 'block', height: '44px', margin: '2px 0 4px', borderRadius: '3px' },
 })
 
 const languages = [
@@ -39,8 +83,8 @@ const languages = [
   { match: /\.(c|h|cpp|cc|hpp|cxx)$/i, name: 'C / C++', create: cpp },
 ]
 
-function CodeEditor({ doc, jump, onChange, onCursor }: {
-  doc: Document; jump: Jump | null; onChange: (value: string) => void; onCursor: (line: number, col: number) => void;
+function CodeEditor({ doc, jump, marks, onChange, onCursor }: {
+  doc: Document; jump: Jump | null; marks: RunMark[]; onChange: (value: string) => void; onCursor: (line: number, col: number) => void;
 }) {
   const mount = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
@@ -52,7 +96,7 @@ function CodeEditor({ doc, jump, onChange, onCursor }: {
     const language = languages.find(entry => entry.match.test(source.path))
     const editor = new EditorView({
       state: EditorState.create({ doc: source.content,
-        extensions: [basicSetup, theme, ...(language ? [language.create(source.path)] : []),
+        extensions: [basicSetup, EditorView.lineWrapping, theme, runMarks, ...(language ? [language.create(source.path)] : []),
           EditorView.contentAttributes.of({ 'aria-label': 'Source code editor', spellcheck: 'false' }),
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(tr => tr.annotation(Transaction.userEvent) === 'external')) {
@@ -84,17 +128,21 @@ function CodeEditor({ doc, jump, onChange, onCursor }: {
       editor.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 55 }) })
     }
   }, [doc.path, jump])
+  const markKey = marks.map(mark => `${mark.kind}:${mark.line}:${mark.text || ''}:${mark.image?.length || 0}`).join('|')
+  useEffect(() => {
+    view.current?.dispatch({ effects: setRunMarks.of(marks) })
+  }, [markKey])
   return <div className="code-editor" ref={mount} />
 }
 
 type Props = {
   active: string | null; docs: Record<string, Document>; tabs: string[]; jump: Jump | null;
-  saving: boolean; loading: boolean; error: string;
+  saving: boolean; loading: boolean; error: string; marks: RunMark[];
   onOpen: (ref: Reference) => void; onClose: (path: string) => void; onSave: () => void;
   onChange: (path: string, value: string) => void; onAttach: () => void; onReload: () => void;
 }
 
-export default function SourcePanel({ active, docs, tabs, jump, saving, loading, error, onOpen, onClose, onSave, onChange, onAttach, onReload }: Props) {
+export default function SourcePanel({ active, docs, tabs, jump, saving, loading, error, marks, onOpen, onClose, onSave, onChange, onAttach, onReload }: Props) {
   const doc = active ? docs[active] : undefined
   const [cursor, setCursor] = useState({ line: 1, col: 1 })
   const dirty = !!doc && doc.original !== doc.content
@@ -119,7 +167,7 @@ export default function SourcePanel({ active, docs, tabs, jump, saving, loading,
     {error && <div className="editor-alert error" role="alert"><AlertCircle size={15} />{error}</div>}
     {doc?.stale && <div className="editor-alert"><AlertCircle size={15} />Source changed since analysis. Indexed line numbers may have shifted.</div>}
     <div className="source-body">
-      {doc ? <CodeEditor key={doc.path} doc={doc} jump={jump} onChange={value => onChange(doc.path, value)} onCursor={(line, col) => setCursor({ line, col })} />
+      {doc ? <CodeEditor key={doc.path} doc={doc} jump={jump} marks={marks.filter(mark => mark.path === doc.path)} onChange={value => onChange(doc.path, value)} onCursor={(line, col) => setCursor({ line, col })} />
         : <div className="empty-source"><FileCode2 size={29} /><strong>{loading ? 'Opening file…' : 'Open a source file'}</strong><span>Choose a file or symbol in the architecture map.</span></div>}
     </div>
     <div className="editor-status"><span>{doc ? `${dirty ? 'Unsaved changes' : 'UTF-8'} · ${language}` : 'No file open'}</span>{doc && <span>Ln {cursor.line}, Col {cursor.col}</span>}</div>

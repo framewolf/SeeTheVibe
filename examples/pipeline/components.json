@@ -1,0 +1,9 @@
+{
+  "description": "A small training pipeline: load a heating-energy table, standardize the features, fit a linear model with early stopping, and score it on held-out rows.",
+  "components": [
+    {"name": "Entry point", "description": "Parses the command line and runs the pipeline stages in order.", "files": ["main.py"]},
+    {"name": "Data", "description": "Reads the CSV table, splits it into training and validation rows, and standardizes feature columns.", "files": ["data.py", "preprocess.py"]},
+    {"name": "Train", "description": "Fits the linear model with gradient descent and stops when the validation loss stops improving.", "files": ["train.py", "early_stopping.py"]},
+    {"name": "Evaluate", "description": "Computes error metrics of the trained model on held-out rows.", "files": ["evaluate.py"]}
+  ]
+}

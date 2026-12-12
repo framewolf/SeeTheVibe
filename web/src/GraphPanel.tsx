@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Background, BaseEdge, ControlButton, Controls, getViewportForBounds, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react'
 import type { CoordinateExtent, Edge, EdgeProps, Node, NodeProps, OnMove, ReactFlowInstance } from '@xyflow/react'
 import {
-  ArrowDown, ArrowDownRight, ArrowLeft, ArrowRight, Braces, Check, ChevronDown, ChevronRight, FileCode2, Focus, FolderTree, GitFork,
-  Layers3, Link2, List, Maximize2, Minimize2, Network, Paperclip, Scan, Search, X,
+  Activity, ArrowDown, ArrowDownRight, ArrowLeft, ArrowRight, Braces, Check, ChevronDown, ChevronRight, FileCode2, Focus, FolderTree, GitFork,
+  Layers3, Link2, List, Maximize2, Minimize2, Network, Paperclip, Play, Scan, Search, StepForward, X,
 } from 'lucide-react'
 import type { Graph, GraphLocation, Item, NodeItem, Reference } from './types'
 import { basename, itemTitle } from './types'
 import { dependencyFocus, layoutDiagram, NODE_HEIGHT, NODE_WIDTH } from './graphLayout'
 import type { Direction, Route } from './graphLayout'
+import type { NodeRun, Overlay } from './runOverlay'
 import '@xyflow/react/dist/style.css'
 
 const MAX_ZOOM = 2.8
@@ -19,7 +21,10 @@ const OVERVIEW_PAN_MARGIN = { x: 12, y: 18 }
 const TOUCH_PAN_ONLY: number[] = []
 const COLORS = ['violet', 'blue', 'pink', 'amber', 'mint', 'indigo']
 const ATTACHED_LABEL = 'Attached to chat'
-type FlowNode = Node<{ item: NodeItem; color: string; anchor: boolean; related: boolean; attached: boolean }, 'architecture'>
+const RUN_COLOR = '#c2410c'
+const RUN_LABELS = { current: 'Running now', stack: 'Waiting', done: 'Has run', idle: 'Has not run yet' }
+const NOT_RUN: NodeRun = { state: 'idle', calls: 0, total: 0 }
+type FlowNode = Node<{ item: NodeItem; color: string; anchor: boolean; related: boolean; attached: boolean; run?: NodeRun }, 'architecture'>
 type FlowEdge = Edge<{ route: Route; attached: boolean }, 'routed'>
 // The edge renderer uses absolute Dagre routes. React Flow needs the fixed card dimensions and ports up front.
 const CARD_SIZE = { width: NODE_WIDTH, height: NODE_HEIGHT }
@@ -35,10 +40,12 @@ type Props = {
   onToggleAttachment: (item: Item, origin: GraphLocation) => void;
   loading: boolean; error: string; expanded: boolean; canExpand: boolean; resizing: boolean;
   onExpand: (expanded: boolean) => void;
+  overlay: Overlay | null; canReplay: boolean; runMode: boolean; runAvailable: boolean;
+  onRunMode: (shown: boolean) => void; onNextCall: (id: string) => void; children?: ReactNode;
 }
 
 export function ItemIcon({ kind, size = 17 }: { kind: Item['kind']; size?: number }) {
-  const Icon = kind === 'component' ? Layers3 : kind === 'file' ? FileCode2 : kind === 'symbol' ? Braces : Link2
+  const Icon = kind === 'component' ? Layers3 : kind === 'file' ? FileCode2 : kind === 'symbol' ? Braces : kind === 'step' ? Activity : Link2
   return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />
 }
 
@@ -47,15 +54,17 @@ function AttachmentBadge() {
 }
 
 function ArchitectureNode({ data, selected }: NodeProps<FlowNode>) {
-  const { item, color, anchor, related, attached } = data
+  const { item, color, anchor, related, attached, run } = data
+  const status = [item.title, run && (run.total ? `${RUN_LABELS[run.state]} · ran ${run.calls} of ${run.total} times` : 'Does not run'), attached && ATTACHED_LABEL]
   const subtitle = item.kind === 'component' ? `${item.fileCount} ${item.fileCount === 1 ? 'file' : 'files'}`
     : item.kind === 'file' ? `${item.symbolCount} ${item.symbolCount === 1 ? 'symbol' : 'symbols'}`
     : `${item.symbolType} · ${basename(item.file || '')}`
-  return <div className={`architecture-node ${color} ${selected ? 'chosen' : ''} ${anchor ? 'anchor' : ''} ${related ? 'related' : ''} ${attached ? 'node-attached' : ''}`} title={attached ? `${item.title} · ${ATTACHED_LABEL}` : item.title}>
+  return <div className={`architecture-node ${color} ${selected ? 'chosen' : ''} ${anchor ? 'anchor' : ''} ${related ? 'related' : ''} ${attached ? 'node-attached' : ''} ${run ? `run-${run.state}` : ''}`} title={status.filter(Boolean).join(' · ')}>
     <Handle type="target" position={Position.Top} isConnectable={false} />
     <span className="node-icon"><ItemIcon kind={item.kind} size={17} /></span>
     <span className="node-copy"><strong>{item.title}</strong><small>{subtitle}</small></span>
-    {attached ? <AttachmentBadge /> : <ChevronRight className="node-arrow" size={14} />}
+    {!!run?.total && <span className="run-badge" aria-hidden="true">{run.calls}<small>/{run.total}</small></span>}
+    {attached ? <AttachmentBadge /> : !run && <ChevronRight className="node-arrow" size={14} />}
     <Handle type="source" position={Position.Bottom} isConnectable={false} />
   </div>
 }
@@ -82,7 +91,7 @@ function graphItemId(target: EventTarget) {
   return (target as Element).closest<HTMLElement>('.react-flow__node, .react-flow__edge')?.dataset.id
 }
 
-export function GraphPanel({ graph, location, selected, attached, onLocation, onSelect, onClearSelection, onAttach, onToggleAttachment, onOpen, loading, error, expanded, canExpand, resizing, onExpand }: Props) {
+export function GraphPanel({ graph, location, selected, attached, onLocation, onSelect, onClearSelection, onAttach, onToggleAttachment, onOpen, loading, error, expanded, canExpand, resizing, onExpand, overlay, canReplay, runMode, runAvailable, onRunMode, onNextCall, children }: Props) {
   const [filter, setFilter] = useState('')
   const [showList, setShowList] = useState(false)
   const [expandedRefs, setExpandedRefs] = useState(false)
@@ -93,6 +102,7 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
   const [viewZoom, setViewZoom] = useState<{ key: string; zoom: number } | null>(null)
   const diagram = useRef<HTMLDivElement>(null)
   const flow = useRef<{ key: string; instance: ReactFlowInstance<FlowNode, FlowEdge> } | null>(null)
+  const fitted = useRef<{ key: string; zoom: number } | null>(null)
   useLayoutEffect(() => {
     const element = diagram.current
     if (resizing || !element) return
@@ -125,10 +135,11 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
     return neighborhood.ids.size > 1 || focusChoice ? neighborhood : null
   }, [graph, showList, query, focusChoice])
   const visible = useMemo(() => focus ? filtered.filter(node => focus.ids.has(node.id)) : filtered, [filtered, focus])
+  const runtimeEdges = overlay?.extra
   const links = useMemo(() => {
     const ids = new Set(visible.map(node => node.id))
-    return (graph?.edges || []).filter(edge => ids.has(edge.source) && ids.has(edge.target))
-  }, [graph, visible])
+    return [...(graph?.edges || []), ...(runtimeEdges || [])].filter(edge => ids.has(edge.source) && ids.has(edge.target))
+  }, [graph, visible, runtimeEdges])
   const atOverview = location.scope === 'root' && location.level === 'components'
   const openingOverview = atOverview && !canExpand
   const fitPadding = openingOverview ? OVERVIEW_FIT_PADDING : FIT_PADDING
@@ -136,9 +147,11 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
   const layoutDirection = direction === 'auto' && expanded && location.level === 'components' ? 'LR' : direction
   const layout = useMemo(() => showList || !pane.width ? null : layoutDiagram(visible, links,
     { width: pane.width, height: pane.layoutHeight }, layoutDirection), [visible, links, pane.width, pane.layoutHeight, layoutDirection, showList])
-  const viewKey = `${location.scope}:${location.level}:${location.file}:${query}:${focus?.center}:${layout?.direction}:${pane.width}`
+  const viewKey = `${location.scope}:${location.level}:${location.file}:${query}:${focus?.center}:${layout?.direction}:${pane.width}:${runtimeEdges?.length ?? ''}`
   const fitViewport = useMemo(() => layout && getViewportForBounds(layout.bounds, pane.width, pane.height,
     Number.EPSILON, 1.15, fitPadding), [fitPadding, layout, pane.width, pane.height])
+  const latestFit = useRef(fitViewport)
+  latestFit.current = fitViewport
   const translateExtent = useMemo<CoordinateExtent | undefined>(() => {
     if (!layout) return undefined
     const { x, y, width, height } = layout.bounds
@@ -156,7 +169,11 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
     const current = flow.current
     if (!fitViewport || !translateExtent || current?.key !== viewKey) return
     const viewport = current.instance.getViewport()
-    if (viewport.zoom < fitViewport.zoom) {
+    const previous = fitted.current
+    fitted.current = { key: viewKey, zoom: fitViewport.zoom }
+    // A diagram that showed everything keeps doing so when a neighboring section changes its height.
+    const wasFitted = previous?.key === viewKey && previous.zoom !== fitViewport.zoom && Math.abs(viewport.zoom - previous.zoom) < 1e-3
+    if (viewport.zoom < fitViewport.zoom || wasFitted) {
       void current.instance.setViewport(fitViewport)
       return
     }
@@ -165,15 +182,30 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
     const y = minY > maxY ? (minY + maxY) / 2 : Math.min(maxY, Math.max(minY, viewport.y))
     if (Math.abs(y - viewport.y) > 1) void current.instance.setViewport({ ...viewport, y })
   }, [fitViewport, pane.height, translateExtent, viewKey])
+  const running = useMemo(() => overlay ? [...overlay.nodes].find(([, node]) => node.state === 'current')?.[0] : undefined, [overlay])
+  useEffect(() => {
+    // Keep the running node in view when the diagram is zoomed in.
+    const current = flow.current
+    const position = running && layout?.positions.get(running)
+    if (!position || current?.key !== viewKey) return
+    const { x, y, zoom } = current.instance.getViewport()
+    const left = position.x * zoom + x
+    const top = position.y * zoom + y
+    if (left < 0 || top < 0 || left + NODE_WIDTH * zoom > pane.width || top + NODE_HEIGHT * zoom > pane.height) {
+      void current.instance.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, { zoom, duration: 180 })
+    }
+  }, [running, layout, viewKey])
   const colors = useMemo(() => new Map(graph?.nodes.map((node, index) => [node.id, COLORS[index % COLORS.length]])), [graph])
   const attachedIds = new Set(attached)
   const activeEdge = selected?.kind === 'edge' && selected.id
   const highlighted = links.find(edge => edge.id === (hovered || activeEdge))
   const nodes: FlowNode[] = layout ? visible.map(item => ({
     id: item.id, type: 'architecture', data: { item, color: colors.get(item.id) || COLORS[0], anchor: focus?.center === item.id,
-      related: highlighted?.source === item.id || highlighted?.target === item.id, attached: attachedIds.has(item.id) },
+      related: highlighted?.source === item.id || highlighted?.target === item.id, attached: attachedIds.has(item.id),
+      run: overlay ? overlay.nodes.get(item.id) || NOT_RUN : undefined },
     ...CARD_SIZE, measured: CARD_SIZE, handles: CARD_HANDLES, position: layout.positions.get(item.id)!, selected: selected?.id === item.id,
-    ariaLabel: item.title, domAttributes: { 'aria-description': attachedIds.has(item.id) ? ATTACHED_LABEL : undefined },
+    ariaLabel: item.title, domAttributes: { 'aria-description': [overlay && RUN_LABELS[(overlay.nodes.get(item.id) || NOT_RUN).state],
+      attachedIds.has(item.id) && ATTACHED_LABEL].filter(Boolean).join(' · ') || undefined },
     draggable: false, selectable: true,
   })) : []
   const edges: FlowEdge[] = layout ? links.map(item => {
@@ -181,16 +213,21 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
     const emphasized = hovered === item.id || active
     const isAttached = attachedIds.has(item.id)
     const related = emphasized || selected?.id === item.source || selected?.id === item.target
-    const color = isAttached || emphasized ? '#6744cb' : related ? '#9674d6' : '#9196af'
+    const run = overlay?.edges.get(item.id)
+    const ran = !!run && run.state !== 'idle'
+    const color = isAttached || emphasized ? '#6744cb' : ran ? RUN_COLOR : related ? '#9674d6' : '#9196af'
+    const title = item.title.length > 52 ? `${item.title.slice(0, 49)}…` : item.title
     return { id: item.id, source: item.source, target: item.target, selected: active,
       type: 'routed', data: { route: layout.routes.get(item.id)!, attached: isAttached },
-      zIndex: emphasized ? 2 : isAttached ? 1 : 0,
+      className: run?.state === 'current' ? 'run-edge-current' : undefined,
+      zIndex: emphasized || run?.state === 'current' ? 2 : isAttached || ran ? 1 : 0,
       ariaLabel: `${item.label} · ${item.title}`, interactionWidth: 18,
-      domAttributes: { 'aria-description': isAttached ? ATTACHED_LABEL : undefined },
-      label: emphasized ? item.title.length > 52 ? `${item.title.slice(0, 49)}…` : item.title : undefined,
-      labelStyle: { fill: '#563598', fontSize: 11, fontWeight: 650 }, labelBgStyle: { fill: '#fff', stroke: '#e6ddef' },
-      style: { stroke: color, strokeWidth: isAttached ? 3.3 : emphasized ? 2.6 : 1.55,
-        opacity: highlighted && !isAttached && !emphasized ? .34 : 1 },
+      domAttributes: { 'aria-description': [run && `used ${run.calls} of ${run.total} times`, isAttached && ATTACHED_LABEL].filter(Boolean).join(' · ') || undefined },
+      label: emphasized ? run ? `${title} · ${run.calls} of ${run.total} times` : title : undefined,
+      labelStyle: { fill: emphasized || !ran ? '#563598' : '#8a3a0b', fontSize: 11, fontWeight: 650 }, labelBgStyle: { fill: '#fff', stroke: '#e6ddef' },
+      style: { stroke: color, strokeWidth: isAttached ? 3.3 : emphasized ? 2.6 : run?.state === 'current' ? 3 : ran ? 2.1 : 1.55,
+        strokeDasharray: item.runtime ? '6 4' : undefined,
+        opacity: (highlighted || (overlay && !ran)) && !isAttached && !emphasized ? .34 : 1 },
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 13, height: 13 },
     }
   }) : []
@@ -206,19 +243,44 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
     }
   }
   const chooseLevel = (level: GraphLocation['level']) => onLocation({ scope: location.scope, level, file: level === 'symbols' ? file : undefined })
+  const observed = selected?.kind === 'edge' && !!selected.runtime
   const activateItem = (item: Item, toggle: boolean) => {
-    if (toggle) onToggleAttachment(item, location)
-    else onSelect(item)
+    if (!toggle) onSelect(item)
+    else if (!(item.kind === 'edge' && item.runtime)) onToggleAttachment(item, location)
   }
   const selectId = (id: string, toggle = false) => {
-    const element = graph?.nodes.find(node => node.id === id) || graph?.edges.find(edge => edge.id === id)
+    const element = graph?.nodes.find(node => node.id === id) || links.find(edge => edge.id === id)
     if (element) activateItem(element, toggle)
   }
 
-  return <section id="workspace-map" className="panel map-panel" aria-label="Architecture map">
+  const inspector = (selected || !runMode) && <div className={`inspector ${runMode ? 'floating' : ''}`}>
+      {runMode && <button className="icon-button inspector-close" aria-label="Close details" onClick={onClearSelection}><X size={15} /></button>}
+      {selected ? <>
+        <div className="inspector-head"><span className="inspector-icon"><ItemIcon kind={selected.kind} /></span><div><div className="eyebrow">{selected.kind === 'edge' ? 'Relationship' : selected.kind}</div><h2 title={itemTitle(selected)}>{itemTitle(selected)}</h2></div></div>
+        {selected.detail && <p className="inspector-detail">{observed ? `Found only by running · used ${selected.count} ${selected.count === 1 ? 'time' : 'times'}`
+          : selected.kind === 'edge' ? `${selected.title} · ${selected.count} indexed ${selected.count === 1 ? 'link' : 'links'}` : selected.detail}</p>}
+        <div className="inspector-actions">
+          {!observed && <button className="button attach-button" disabled={attachedIds.has(selected.id)} onClick={() => onAttach(selected)}><Paperclip size={14} />{attachedIds.has(selected.id) ? 'Attached' : 'Attach to chat'}</button>}
+          {!!overlay?.nodes.get(selected.id)?.total && <button className="button subtle" onClick={() => onNextCall(selected.id)}><StepForward size={14} /> Next step here</button>}
+          {selected.kind === 'file' && selected.file && <button className="button subtle" onClick={() => onLocation({ scope: location.scope, level: 'symbols', file: selected.file })}><Braces size={14} /> View symbols</button>}
+          {canFocusSelection && <button className="button subtle" onClick={() => setFocusChoice(selected.id)}><Focus size={14} /> Focus links</button>}
+          {selected.kind === 'edge' && selected.refs.length > 0 && <button className="button subtle" aria-expanded={expandedRefs} onClick={() => setExpandedRefs(!expandedRefs)}><ChevronDown size={14} /> Source evidence</button>}
+        </div>
+        {expandedRefs && <div className="evidence"><p>{selected.detail}</p>{selected.refs.map(ref => <button key={`${ref.path}:${ref.start}:${ref.end}`} onClick={() => onOpen(ref)}><FileCode2 size={14} />{ref.name || basename(ref.path)}<small>{basename(ref.path)}:{ref.start}</small><ArrowDownRight size={13} /></button>)}</div>}
+      </> : <>
+        <div className="inspector-head"><span className="inspector-icon"><GitFork size={17} /></span><div><div className="eyebrow">{location.scope === 'root' ? 'CodeBoarding map' : 'Current scope'}</div><h2>{location.scope === 'root' ? 'Repository overview' : graph?.breadcrumbs.at(-1)?.title || 'Structure'}</h2></div></div>
+        <p className="inspector-detail">{graph?.detail || 'Select a node or relationship to inspect its source and attach it to the agent.'}</p>
+      </>}
+    </div>
+
+  return <section id="workspace-map" className={`panel map-panel ${runMode ? 'replaying' : ''}`} aria-label="Architecture map">
     <div className="panel-heading">
       <span className="heading-icon"><Network size={17} /></span><h1>Architecture</h1>
       <span className="panel-spacer" />
+      {canReplay && <button className={`button run-toggle ${runMode ? 'is-on' : ''}`} aria-pressed={runMode}
+        title={runMode ? 'Close the replay' : runAvailable ? 'Watch the recorded run on the map' : 'Run the program and watch it on the map'} onClick={() => onRunMode(!runMode)}>
+        <Play size={13} />Replay
+      </button>}
       {canExpand && <button className="icon-button map-size-toggle" aria-label={expanded ? 'Restore split view' : 'Expand map'} aria-pressed={expanded} title={expanded ? 'Restore split view' : 'Expand map'} onClick={() => { onExpand(!expanded); setDirection('auto') }}>
         {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
       </button>}
@@ -281,7 +343,14 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
         </div> : layout && fitViewport && <ReactFlow key={viewKey} aria-label="Interactive code diagram"
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           defaultViewport={fitViewport} translateExtent={translateExtent}
-          onInit={instance => { flow.current = { key: viewKey, instance }; trackZoom(null, instance.getViewport()) }}
+          onInit={instance => {
+            // The canvas may have been resized between the first render and this point.
+            const viewport = latestFit.current || instance.getViewport()
+            void instance.setViewport(viewport)
+            flow.current = { key: viewKey, instance }
+            fitted.current = { key: viewKey, zoom: viewport.zoom }
+            trackZoom(null, viewport)
+          }}
           onMove={trackZoom} panOnDrag={canPan ? true : TOUCH_PAN_ONLY}
           panActivationKeyCode={canPan ? 'Space' : null} autoPanOnNodeFocus={canPan}
           minZoom={fitViewport.zoom} maxZoom={MAX_ZOOM} nodesConnectable={false} nodesDraggable={false} deleteKeyCode={null} selectionKeyCode={null}
@@ -298,22 +367,15 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
             </ControlButton>
           </Controls>
         </ReactFlow>}
+      {runMode && inspector}
     </div>
-    <div className="inspector">
-      {selected ? <>
-        <div className="inspector-head"><span className="inspector-icon"><ItemIcon kind={selected.kind} /></span><div><div className="eyebrow">{selected.kind === 'edge' ? 'Relationship' : selected.kind}</div><h2 title={itemTitle(selected)}>{itemTitle(selected)}</h2></div></div>
-        {selected.detail && <p className="inspector-detail">{selected.kind === 'edge' ? `${selected.title} · ${selected.count} indexed ${selected.count === 1 ? 'link' : 'links'}` : selected.detail}</p>}
-        <div className="inspector-actions">
-          <button className="button attach-button" disabled={attachedIds.has(selected.id)} onClick={() => onAttach(selected)}><Paperclip size={14} />{attachedIds.has(selected.id) ? 'Attached' : 'Attach to chat'}</button>
-          {selected.kind === 'file' && selected.file && <button className="button subtle" onClick={() => onLocation({ scope: location.scope, level: 'symbols', file: selected.file })}><Braces size={14} /> View symbols</button>}
-          {canFocusSelection && <button className="button subtle" onClick={() => setFocusChoice(selected.id)}><Focus size={14} /> Focus links</button>}
-          {selected.kind === 'edge' && selected.refs.length > 0 && <button className="button subtle" aria-expanded={expandedRefs} onClick={() => setExpandedRefs(!expandedRefs)}><ChevronDown size={14} /> Source evidence</button>}
-        </div>
-        {expandedRefs && <div className="evidence"><p>{selected.detail}</p>{selected.refs.map(ref => <button key={`${ref.path}:${ref.start}:${ref.end}`} onClick={() => onOpen(ref)}><FileCode2 size={14} />{ref.name || basename(ref.path)}<small>{basename(ref.path)}:{ref.start}</small><ArrowDownRight size={13} /></button>)}</div>}
-      </> : <>
-        <div className="inspector-head"><span className="inspector-icon"><GitFork size={17} /></span><div><div className="eyebrow">{location.scope === 'root' ? 'CodeBoarding map' : 'Current scope'}</div><h2>{location.scope === 'root' ? 'Repository overview' : graph?.breadcrumbs.at(-1)?.title || 'Structure'}</h2></div></div>
-        <p className="inspector-detail">{graph?.detail || 'Select a node or relationship to inspect its source and attach it to the agent.'}</p>
-      </>}
-    </div>
+    {overlay && !showList && <ul className="run-legend" aria-label="Run legend">
+      <li><span className="legend-node run-current" />Running</li>
+      <li><span className="legend-node run-stack" />Waiting</li>
+      <li><span className="run-badge">2<small>/5</small></span>Ran 2 of 5 times</li>
+      {!!overlay.extra.length && <li><span className="legend-dash" />Link seen only when running</li>}
+    </ul>}
+    {!runMode && inspector}
+    {children}
   </section>
 }
