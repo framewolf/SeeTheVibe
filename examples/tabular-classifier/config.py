@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields
 @dataclass
 class Config:
     # data
-    num_samples: int = 10000    # size of the generated dataset
+    num_samples: int = 400      # small study set so the accuracy gap is visible
     val_ratio: float = 0.2      # fraction of the whole dataset used for validation
     test_ratio: float = 0.2     # fraction of the whole dataset used for testing
 
@@ -22,7 +22,7 @@ class Config:
     # optimisation
     epochs: int = 30
     batch_size: int = 64
-    lr: float = 1e-3
+    lr: float = 1e-2
 
     # misc
     seed: int = 0

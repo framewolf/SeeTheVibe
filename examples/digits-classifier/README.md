@@ -40,4 +40,4 @@ partway through training.
 
 ## Task
 
-See [TASK.md](TASK.md).
+See [TASK.md](TASK.md) for the validation accuracy stopping rule.

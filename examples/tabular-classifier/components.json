@@ -1,7 +1,7 @@
 {
-  "description": "센서 20개의 측정값으로 기계 상태를 분류합니다. 정상 데이터가 약 90%인 상황에서 전체 정확도와 고장별 재현율을 비교해 보세요.",
+  "description": "센서 20개의 측정값으로 기계 상태를 분류합니다. 같은 회차의 학습 정확도와 검증 정확도를 비교해 보세요.",
   "components": [
-    {"name": "학습 · Train", "description": "매 회차 같은 손실 함수를 학습과 검증에 넘깁니다. 학습할 때만 optimizer를 전달하는 부분을 찾아보세요.", "files": ["train.py"]},
+    {"name": "학습 · Train", "description": "매 회차 학습과 검증을 차례로 실행하고 각각의 손실과 정확도를 출력합니다.", "files": ["train.py"]},
     {"name": "평가 · Evaluate", "description": "저장한 모델로 테스트 데이터를 예측하고 정상, 경미한 고장, 중대한 고장별 정밀도와 재현율을 출력합니다.", "files": ["evaluate.py"]},
     {"name": "설정 · Config", "description": "데이터 크기, 은닉층 너비, 학습 횟수와 배치 크기의 기본값을 정의하고 실행 인자를 읽습니다.", "files": ["config.py"]},
     {"name": "센서 데이터 · Data", "description": "클래스 비율이 불균형한 센서 데이터를 만들고 세 집합으로 나눕니다. 학습 데이터의 평균과 표준편차로 표준화합니다.", "files": ["data.py"]},

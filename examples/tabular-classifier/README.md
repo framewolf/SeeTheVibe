@@ -2,7 +2,7 @@
 
 A minimal PyTorch project that trains a small MLP to classify machine status from sensor readings.
 
-The data is **synthetic**, generated with scikit-learn's `make_classification`: 10,000 machines,
+The data is **synthetic**, generated with scikit-learn's `make_classification`: 400 machines,
 20 numeric features each, and three classes: `normal`, `minor_fault` and `major_fault`.
 The classes are very unbalanced (about 90% / 8% / 2%). Nothing is downloaded and training
 finishes in a few seconds on a laptop CPU.
@@ -40,4 +40,4 @@ then writes `checkpoints/last.pt` (final weights) and `checkpoints/history.json`
 
 ## Task
 
-See [TASK.md](TASK.md).
+See [TASK.md](TASK.md) for the accuracy gap warning. The study uses 400 samples and a learning rate of 0.01 so the gap is easy to observe. For the upstream settings, run `python train.py --num_samples 10000 --lr 0.001`.

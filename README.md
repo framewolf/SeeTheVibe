@@ -8,7 +8,7 @@ CodeBoarding 다이어그램으로 코드 구조를 탐색하고, 선택한 코�
 
 ## 분류 예제 두 개로 시작하기
 
-Python 3.10 이상과 Node.js 22.12 이상을 사용합니다. 두 예제의 Python 의존성은 같아서 한 번만 설치하면 됩니다. 원본 코드와 과제, 한국어 코드 지도를 저장소에 포함했습니다.
+Python 3.10 이상과 Node.js 22.12 이상을 사용합니다. 두 예제의 Python 의존성은 같아서 한 번만 설치하면 됩니다. 두 저장소를 바탕으로 실험용 과제와 한국어 코드 지도를 포함했습니다. 센서 예제의 기본 샘플 수와 학습률은 각각 400과 0.01로 조정했습니다.
 
 ```bash
 python3 -m pip install -r examples/tabular-classifier/requirements.txt
@@ -19,12 +19,12 @@ python3 server.py --examples --demo
 
 | 예제 열기 | 확인할 내용 | 원본 |
 |---|---|---|
-| [센서 데이터 분류](http://127.0.0.1:7618/?example=tabular-classifier) | 전체 정확도가 높을 때도 중대한 고장을 놓치는지 클래스별 재현율로 확인합니다. | [comibear/tabular-classifier](https://github.com/comibear/tabular-classifier/tree/9ffa2210f45c3b3a10403ce1521943a7b39bb677) |
-| [손글씨 숫자 분류](http://127.0.0.1:7618/?example=digits-classifier) | 검증 손실이 가장 낮은 회차와 체크포인트가 저장된 회차를 비교합니다. | [comibear/digits-classifier](https://github.com/comibear/digits-classifier/tree/067284815db42c9bd6af2726afcb6df62f529f23) |
+| [센서 데이터 분류](http://127.0.0.1:7618/?example=tabular-classifier) | 학습 정확도가 검증 정확도보다 10%p 이상 높으면 경고를 출력하고 학습을 계속합니다. | [comibear/tabular-classifier](https://github.com/comibear/tabular-classifier/tree/9ffa2210f45c3b3a10403ce1521943a7b39bb677) |
+| [손글씨 숫자 분류](http://127.0.0.1:7618/?example=digits-classifier) | 검증 정확도가 처음 95% 이상이 되는 회차를 출력하고 학습을 멈춥니다. | [comibear/digits-classifier](https://github.com/comibear/digits-classifier/tree/067284815db42c9bd6af2726afcb6df62f529f23) |
 
 1. 상단에서 예제를 고르고 **과제 보기 → train.py 열기**를 누릅니다. 예제를 바꾸면 새 화면이 열리므로 편집 중인 내용은 먼저 저장하세요.
-2. **Replay → 학습 → Run and record**로 학습합니다. **학습 결과**에서 손실 그래프의 회차를 고르고 **학습 호출 보기** 또는 **검증 호출 보기**를 누르면 해당 `run_epoch` 호출로 이동합니다.
-3. **평가 → Run and record → 평가 결과**에서 마지막 체크포인트의 테스트 결과를 확인합니다. 코드와 모델을 바꾼 뒤에는 학습과 평가를 차례로 다시 실행하세요.
+2. **Replay → 학습 → Run and record**로 학습합니다. **학습 결과**에서 정확도 또는 손실 그래프의 회차를 고르고 **학습 호출 보기** 또는 **검증 호출 보기**를 누르면 해당 `run_epoch` 호출로 이동합니다.
+3. 수정 후 **Save → Run again → 학습 결과 → 프로그램 출력**에서 경고나 종료 회차를 확인하세요. 터미널에서는 작업 폴더에서 `python train.py`를 실행합니다. 추가 테스트가 필요하면 **평가 → Run and record → 평가 결과**에서 모델을 평가할 수 있습니다.
 4. **Ask about this**로 실행 단계를 첨부하거나, **train.py**의 **main**을 Shift+클릭해 학습과 검증을 구분하는 예제 질문을 보내세요. **Agent Context**에서 추천 코드를 검토하고 답변의 근거 줄을 열어 볼 수 있습니다.
 
 `--demo`에서는 실제 모델을 학습·평가하고, 채팅만 로컬 예제 응답을 사용합니다. 에이전트에 자유롭게 질문하거나 코드 수정을 요청하려면 `OPENAI_API_KEY`를 설정하고 `--demo`를 빼세요. 학습 환경이 별도라면 `--python <인터프리터 경로>`를 추가합니다.

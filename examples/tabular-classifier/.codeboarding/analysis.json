@@ -1,14 +1,14 @@
 {
- "description": "센서 20개의 측정값으로 기계 상태를 분류합니다. 정상 데이터가 약 90%인 상황에서 전체 정확도와 고장별 재현율을 비교해 보세요.",
+ "description": "센서 20개의 측정값으로 기계 상태를 분류합니다. 같은 회차의 학습 정확도와 검증 정확도를 비교해 보세요.",
  "metadata": {
-  "generated_at": "2026-12-15T10:57:53+00:00",
+  "generated_at": "2026-12-15T14:11:54+00:00",
   "generator": "SeeTheVibe indexer"
  },
  "components": [
   {
    "component_id": "1",
    "name": "학습 · Train",
-   "description": "매 회차 같은 손실 함수를 학습과 검증에 넘깁니다. 학습할 때만 optimizer를 전달하는 부분을 찾아보세요.",
+   "description": "매 회차 학습과 검증을 차례로 실행하고 각각의 손실과 정확도를 출력합니다.",
    "file_methods": [
     "train.main"
    ],
@@ -356,7 +356,7 @@
  ],
  "files": {
   "config.py": {
-   "content_hash": "7158899f7f424487",
+   "content_hash": "bdf0842a574b2688",
    "methods": {}
   },
   "data.py": {

@@ -59,8 +59,8 @@ export function Survey({ trial }: { trial: Trial }) {
         <p>{task === 'A' ? '진행자에게 완료를 알리고 다음 과제 안내를 기다려 주세요.' : '두 과제에 참여해 주셔서 감사합니다. 진행자에게 완료를 알려 주세요.'}</p>
       </> : <>
         <h1>{before ? '사용 전 이해도' : '사용 후 경험'}</h1>
-        {before ? <p>과제는 {task === 'A' ? '센서 분류기에 클래스별 가중치를 추가하는 것' : '손글씨 분류기에 조기 종료를 추가하는 것'}입니다.
-          아직 코드를 살펴보기 전, 지금 설명할 수 있는 정도에 답해 주세요.</p>
+        {before ? <p>{task === 'A' ? '학습 정확도가 검증 정확도보다 10%p 이상 높으면 경고하는 기능을 추가합니다.' :
+          '검증 정확도가 처음으로 95% 이상이 되면 학습을 멈추는 기능을 추가합니다.'} 코드를 열기 전, 지금 설명할 수 있는 정도에 답해 주세요.</p>
           : <p>방금 마친 과제에서 제공된 화면을 기준으로 답해 주세요. 기능을 완성하지 못했어도 괜찮습니다.</p>}
         <form onSubmit={submit}>
           {link ? <div className="trial-external">
@@ -111,11 +111,11 @@ export function StudyBar({ info, trial, busy, dirty }: { info: WorkspaceInfo; tr
           <code>{trial.folder}</code>
         </div>
         <p>{trial.condition === 'baseline' ? '코드 지도에서 구조를 살펴보고 위 폴더를 원하는 편집기에서 열어 구현하세요.' :
-          '화면의 편집기나 원하는 편집기에서 구현하세요. Replay → 학습 → Run and record로 실행을 기록할 수 있어요.'}</p>
+          '화면의 편집기나 원하는 편집기에서 구현하세요. Replay → 학습 → Run and record로 실행하고, 수정 후에는 Run again을 누르세요.'}</p>
         {trial.condition === 'ours' && <p>{info.mode === 'demo' ? '채팅은 로컬 예제 응답만 제공합니다.' :
           '채팅을 전송하면 질문, 첨부한 코드와 실행 정보, 최근 대화가 OpenAI로 전송됩니다.'}</p>}
-        <p>구현할 때 학습이나 검증에 쓰이는 함수 하나를 골라 실행 중 받은 값과 반환한 값을 살펴보세요. 찾기 어렵다면 구현을 계속해도 됩니다.</p>
         <Markdown>{info.task}</Markdown>
+        <p>학습이 시작되는 곳을 찾고 학습과 검증을 어떻게 구분하는지 살펴보세요. 가능하면 <code>run_epoch</code>가 실행 중에 받은 값과 반환한 값도 확인해 보세요.</p>
       </div>
       <div className="modal-actions"><button className="button primary" onClick={close}>확인</button></div>
     </Modal>}

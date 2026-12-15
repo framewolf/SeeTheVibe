@@ -1,4 +1,4 @@
-.example-picker, .example-program, .epoch-links, .chart-title, .loss-chart label {
+.example-picker, .example-program, .epoch-links, .chart-title, .epoch-chart label {
   display: flex; align-items: center; gap: 10px;
 }
 .example-picker { min-width: 0; color: var(--violet-ink); }
@@ -25,18 +25,17 @@
 .example-program > .text-button { margin-left: auto; }
 .run-panel:has(.example-program) .run-empty { flex: 1; height: auto; min-height: 0; overflow-y: auto; }
 .run-panel:has(.example-program) .run-console { height: 58px; }
-.loss-chart { --training: #6b45c6; --validation: #05795f; font-variant-numeric: tabular-nums; }
+.epoch-chart { --training: #6b45c6; --validation: #05795f; font-variant-numeric: tabular-nums; }
 .chart-title { flex-wrap: wrap; font-size: 13px; }
-.chart-title strong { font-size: 16px; margin-right: 8px; }
 .chart-title span::before { display: inline-block; width: 9px; height: 9px; content: ''; background: var(--training); border-radius: 50%; margin-right: 5px; }
 .chart-title span + span::before { background: var(--validation); }
-.chart-title button { margin-left: auto; }
-.loss-chart > svg { display: block; width: 100%; margin-block: 12px; cursor: crosshair; }
-.loss-chart text { font-size: 12px; fill: #736a86; }
-.loss-chart .train { color: var(--training); }
-.loss-chart .val { color: var(--validation); }
-.loss-chart label { font-size: 12px; }
-.loss-chart input { min-width: 0; flex: 1; accent-color: var(--violet); }
+.chart-title > button { margin-left: auto; }
+.epoch-chart > svg { display: block; width: 100%; margin-block: 12px; cursor: crosshair; }
+.epoch-chart text { font-size: 12px; fill: #736a86; }
+.epoch-chart .train { color: var(--training); }
+.epoch-chart .val { color: var(--validation); }
+.epoch-chart label { font-size: 12px; }
+.epoch-chart input { min-width: 0; flex: 1; accent-color: var(--violet); }
 .epoch-links { margin: 14px 0 6px; align-items: stretch; }
 .epoch-links button {
   flex: 1; background: #fbfaff; border: 1px solid #e1daf5; text-align: left; padding: 11px 14px;

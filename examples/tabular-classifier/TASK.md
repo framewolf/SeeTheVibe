@@ -1,59 +1,18 @@
-# Task: add a class-weighted loss
+# Task A · Warn when the accuracy gap reaches 10 percentage points
 
-*(한국어 설명은 아래에 있습니다.)*
+After each epoch, print a warning if training accuracy is at least **10 percentage points higher** than validation accuracy. Continue training. Keep the usual epoch output and settings.
 
-Overall accuracy looks high, but only because about 90% of the data is `normal`.
-`python evaluate.py` shows that the model misses most `major_fault` examples.
-Add an option to weight the training loss by class, so that mistakes on rare classes cost more.
-
-## Requirements
-
-1. Add a config option `class_weight` (str, default `"none"`). Allowed values are `"none"` and
-   `"balanced"`.
-2. With `"balanced"`, compute one weight per class from the label counts of the **training split
-   only**:
-
-   `weight[c] = N / (K * n_c)`
-
-   where `N` is the number of training examples, `K` is the number of classes and `n_c` is the
-   number of training examples of class `c`.
-3. Use these weights in the **training** loss. Keep the validation loss **unweighted**, so that
-   validation losses from runs with and without weighting can be compared directly.
-4. At the start of training, print the weight of each class together with its class name.
-5. With `class_weight = "none"`, training must behave exactly as before.
-
-## How to check your work
-
-```bash
-python train.py --class_weight balanced
-python evaluate.py               # recall of minor_fault and major_fault should go up
-python train.py                  # should still behave exactly as before
-```
+Run `python train.py` and compare the training and validation accuracy on the lines with and without a warning. Accuracy is a fraction from 0 to 1. For example, 98% versus 87% is an 11-point gap.
 
 ---
 
-# 과제: 클래스 가중 loss 추가
+# A · 정확도 차이가 10%p 이상이면 경고하기
 
-전체 accuracy는 높아 보이지만, 데이터의 약 90%가 `normal`이라서 그렇습니다.
-`python evaluate.py`를 보면 모델이 `major_fault` 대부분을 놓칩니다.
-드문 클래스를 틀리면 더 큰 손해가 되도록, 학습 loss에 클래스별 가중치를 주는 옵션을 추가하세요.
+매 회차 **학습 정확도가 검증 정확도보다 10%p 이상 높으면** 경고를 한 번 출력하세요. 경고가 나와도 학습은 끝까지 계속합니다.
 
-## 요구사항
-
-1. config 옵션 `class_weight`(str, 기본값 `"none"`)를 추가합니다. 허용되는 값은 `"none"`과 `"balanced"`입니다.
-2. `"balanced"`이면 **training split만의** 레이블 개수로 클래스별 가중치를 계산합니다.
-
-   `weight[c] = N / (K * n_c)`
-
-   `N`은 학습 예제 수, `K`는 클래스 수, `n_c`는 클래스 `c`의 학습 예제 수입니다.
-3. 이 가중치는 **학습** loss에만 씁니다. validation loss는 **가중치 없이** 계산해서, 가중치를 쓴 run과 안 쓴 run의 validation loss를 바로 비교할 수 있게 합니다.
-4. 학습을 시작할 때 클래스 이름과 함께 각 클래스의 가중치를 출력합니다.
-5. `class_weight = "none"`이면 이전과 똑같이 동작해야 합니다.
+- 정확도는 0~1 사이의 값입니다. 10%p는 0.10에 해당합니다.
+- 예를 들어 학습 98%, 검증 87%이면 11%p 차이이므로 경고합니다. 학습 87%, 검증 98%이면 경고하지 않습니다.
 
 ## 확인 방법
 
-```bash
-python train.py --class_weight balanced
-python evaluate.py               # minor_fault와 major_fault의 recall이 올라가야 합니다
-python train.py                  # 여전히 이전과 똑같이 동작해야 합니다
-```
+설정과 기존 회차 출력을 유지한 채 저장하고 `python train.py`를 실행하세요. 경고가 나온 회차와 나오지 않은 회차의 정확도를 비교하고, 마지막 회차까지 실행됐는지 확인하세요.

@@ -1,14 +1,14 @@
 {
- "description": "8 × 8 손글씨 이미지를 0부터 9까지 분류합니다. 검증 손실이 가장 낮은 회차와 실제로 저장한 회차를 비교해 보세요.",
+ "description": "8 × 8 손글씨 이미지를 0부터 9까지 분류합니다. 회차에 따라 검증 정확도가 어떻게 달라지는지 살펴보세요.",
  "metadata": {
-  "generated_at": "2026-12-15T10:57:53+00:00",
+  "generated_at": "2026-12-15T14:11:54+00:00",
   "generator": "SeeTheVibe indexer"
  },
  "components": [
   {
    "component_id": "1",
    "name": "학습 · Train",
-   "description": "학습과 검증을 반복해 회차별 손실과 정확도를 기록합니다. 어느 시점에 모델을 저장하는지 확인해 보세요.",
+   "description": "매 회차 학습과 검증을 차례로 실행하고 각각의 손실과 정확도를 출력합니다.",
    "file_methods": [
     "train.main"
    ],
