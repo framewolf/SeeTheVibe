@@ -1,11 +1,37 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowRight, Check, ClipboardList, Copy, ExternalLink } from 'lucide-react'
+import { ArrowRight, Check, ClipboardList, Clock3, Copy, ExternalLink } from 'lucide-react'
 import Markdown from 'react-markdown'
 import { api } from './api'
 import { Modal } from './Modal'
 import type { Trial, WorkspaceInfo } from './types'
 import './study.css'
+
+const goals = {
+  A: '학습 정확도가 검증 정확도보다 10%p 이상 높은 회차마다 경고를 한 번 출력하고 학습을 계속하세요.',
+  B: '검증 정확도가 처음 95% 이상이 되면 해당 회차 번호를 출력하고 학습을 멈추세요.',
+}
+
+function TaskTimer({ started }: { started: string }) {
+  const duration = 4 * 60
+  const end = Date.parse(started) + duration * 1000
+  const remaining = () => Math.min(duration, Math.max(0, Math.ceil((end - Date.now()) / 1000)))
+  const [seconds, setSeconds] = useState(remaining)
+  useEffect(() => {
+    const tick = () => setSeconds(remaining())
+    const timer = window.setInterval(tick, 1000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [end])
+  return <span className={`trial-clock${seconds <= 30 ? ' ending' : ''}`} title="탐색과 구현에 4분을 권장합니다. 시간이 지나도 자동으로 제출되지 않습니다.">
+    <Clock3 size={14} aria-hidden />
+    {seconds ? <span role="timer" aria-label="남은 작업 시간">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+      : <span role="status">저장 후 설문으로</span>}
+  </span>
+}
 
 function useAdvance(phase: Trial['phase']) {
   const [pending, setPending] = useState(false)
@@ -51,17 +77,23 @@ export function Survey({ trial }: { trial: Trial }) {
     })
     void advance({ answers })
   }
-  return <main className="survey-page">
+  return <main className={`survey-page ${phase}`}>
     <article>
-      <header><b>{code}</b><span>{task === 'A' ? '센서 데이터 분류' : '손글씨 숫자 분류'}</span></header>
+      <header><b>{code}</b><span>{task === 'A' ? '센서 데이터 분류' : '손글씨 숫자 분류'}</span>
+        {phase !== 'done' && <span className="survey-duration">{before ? '1문항 · 약 30초' : '4문항 · 약 1분'}</span>}
+      </header>
       {phase === 'done' ? <>
         <h1>과제 {task}의 응답을 마쳤습니다.</h1>
-        <p>{task === 'A' ? '진행자에게 완료를 알리고 다음 과제 안내를 기다려 주세요.' : '두 과제에 참여해 주셔서 감사합니다. 진행자에게 완료를 알려 주세요.'}</p>
+        {trial.nextPort ? <>
+          <p>A 작업 폴더를 닫고 다음 과제를 시작해 주세요. B에서도 설문을 포함해 약 5분 30초가 걸립니다.</p>
+          <a className="button primary" href={`http://127.0.0.1:${trial.nextPort}/`} rel="noreferrer">B 사전 설문으로 <ArrowRight size={16} /></a>
+        </> : <p>{task === 'A' ? '진행자에게 완료를 알리고 다음 과제 안내를 기다려 주세요.' : '참여해 주셔서 감사합니다. 진행자에게 완료를 알려 주세요.'}</p>}
       </> : <>
         <h1>{before ? '사용 전 이해도' : '사용 후 경험'}</h1>
-        {before ? <p>{task === 'A' ? '학습 정확도가 검증 정확도보다 10%p 이상 높으면 경고하는 기능을 추가합니다.' :
-          '검증 정확도가 처음으로 95% 이상이 되면 학습을 멈추는 기능을 추가합니다.'} 코드를 열기 전, 지금 설명할 수 있는 정도에 답해 주세요.</p>
-          : <p>방금 마친 과제에서 제공된 화면을 기준으로 답해 주세요. 기능을 완성하지 못했어도 괜찮습니다.</p>}
+        {before ? <>
+          <p>코드를 열기 전, 지금 설명할 수 있는 정도에 답해 주세요.</p>
+          <div className="trial-goal"><strong>이번 과제 · 탐색과 구현 4분</strong>{goals[task]}</div>
+        </> : <p>구현을 마치지 못했어도 방금 사용한 화면을 기준으로 답해 주세요.</p>}
         <form onSubmit={submit}>
           {link ? <div className="trial-external">
             <a className="button primary" href={link} target="_blank" rel="noreferrer">Google 설문 열기 <ExternalLink size={16} /></a>
@@ -72,7 +104,7 @@ export function Survey({ trial }: { trial: Trial }) {
               <Scale trial={trial} name="tracing" index={2} />
               <Scale trial={trial} name="interface" index={3} />
               <label className="trial-question"><strong>4. {q.obstacle}</strong>
-                <small>{q.hint}</small><textarea name="obstacle" rows={4} maxLength={2000} required />
+                <small>{q.hint}</small><textarea name="obstacle" rows={2} maxLength={2000} required />
               </label>
             </>}
             <Scale trial={trial} name="understanding" index={before ? 1 : 5} />
@@ -102,20 +134,22 @@ export function StudyBar({ info, trial, busy, dirty }: { info: WorkspaceInfo; tr
     <strong className="trial-code">{trial.code}</strong>
     <span className="trial-name">{info.name}</span>
     <button className="button subtle" onClick={() => setDialog('task')}><ClipboardList size={14} />과제 보기</button>
+    {trial.started && <TaskTimer started={trial.started} />}
     <button className="button primary" disabled={busy} onClick={() => setDialog('finish')}>과제 마치기</button>
     {dialog === 'task' && <Modal title={trial.code + ' · 과제 안내'} className="example-dialog" onClose={close}>
       <div className="task-notes">
+        <div className="trial-goal"><strong>탐색과 구현 · 4분</strong>{goals[trial.task]}</div>
+        <p>지도에서 학습과 검증이 실행되는 곳을 찾아 조건을 추가하세요. 정확도는 0~1 사이의 값입니다. 가능하면 <code>run_epoch</code>의 입력과 반환값을 한 번 확인하세요.</p>
+        <p>{trial.condition === 'baseline' ? <>아래 폴더를 편집기에서 열고 저장한 뒤 <code>python train.py</code>로 결과를 확인하세요.</> :
+          <>편집기에서 저장한 뒤 <strong>Replay → 학습 → Run and record</strong>로 실행하세요. 이미 실행했다면 <strong>Run again</strong>을 누르세요. 학습 결과에서 프로그램 출력을 확인하세요.</>}</p>
         <div className="trial-path">
           <strong>작업 폴더</strong>
           <button className="text-button" onClick={copy}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? '복사됨' : '경로 복사'}</button>
           <code>{trial.folder}</code>
         </div>
-        <p>{trial.condition === 'baseline' ? '코드 지도에서 구조를 살펴보고 위 폴더를 원하는 편집기에서 열어 구현하세요.' :
-          '화면의 편집기나 원하는 편집기에서 구현하세요. Replay → 학습 → Run and record로 실행하고, 수정 후에는 Run again을 누르세요.'}</p>
         {trial.condition === 'ours' && <p>{info.mode === 'demo' ? '채팅은 로컬 예제 응답만 제공합니다.' :
           '채팅을 전송하면 질문, 첨부한 코드와 실행 정보, 최근 대화가 OpenAI로 전송됩니다.'}</p>}
-        <Markdown>{info.task}</Markdown>
-        <p>학습이 시작되는 곳을 찾고 학습과 검증을 어떻게 구분하는지 살펴보세요. 가능하면 <code>run_epoch</code>가 실행 중에 받은 값과 반환한 값도 확인해 보세요.</p>
+        <details><summary>조건 예시와 확인 방법</summary><Markdown>{info.task}</Markdown></details>
       </div>
       <div className="modal-actions"><button className="button primary" onClick={close}>확인</button></div>
     </Modal>}

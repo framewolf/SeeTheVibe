@@ -1,6 +1,7 @@
-"""Run a single assigned classifier task with before/after surveys and an isolated checkout."""
+"""Run both assigned classifier tasks in sequence, or rehearse one task."""
 
 import argparse
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
 import os
@@ -8,7 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from threading import Lock
+from threading import Lock, Thread
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from agent import Agent
@@ -69,8 +70,8 @@ def checkout(name, destination, version):
 
 
 class Trial:
-    def __init__(self, args):
-        participant, task = args.participant, args.task
+    def __init__(self, args, task=None):
+        participant, task = args.participant, task or args.task
         self.code = f"{participant}-{task}"
         self.name = TASKS[task]
         self.baseline = condition(participant, task) == "baseline"
@@ -78,6 +79,8 @@ class Trial:
         self.root = self.folder / self.name
         self.path = self.folder / "session.json"
         self.lock = Lock()
+        self.previous = None
+        self.next_port = None
         self.links = form_links(args.forms, self.code)
         self.questions = json.JSONDecoder().raw_decode(FORM.read_text(encoding="utf-8").split("const SURVEY = ", 1)[1])[0]
         self.labels = dict(participant=participant, task=task, condition=condition(participant, task))
@@ -105,10 +108,13 @@ class Trial:
         state = self.state
         phase = state["phase"]
         return dict(**self.labels, phase=phase, code=self.code, questions=self.questions,
+                    started=state.get("started"), nextPort=self.next_port if phase == "done" else None,
                     folder=str(self.root) if phase == "task" else None, link=self.links.get(phase))
 
     def advance(self, body):
         with self.lock:
+            if self.previous and self.previous.state["phase"] != "done":
+                raise RequestError("먼저 A 과제의 사용 후 설문을 제출해 주세요.", 409)
             phase = self.state["phase"]
             if phase == "done" or body.get("phase") != phase:
                 raise RequestError("진행 단계가 바뀌었어요. 새로고침해 주세요.", 409)
@@ -141,10 +147,19 @@ class Trial:
             return {"phase": self.state["phase"]}
 
 
+def task_server(args, trial, port):
+    options = argparse.Namespace(**vars(args), no_replay=trial.baseline)
+    example = ClassifierExample(trial.name, options, root=trial.root)
+    study = StudyLog(trial.folder / "logs")
+    agent = Agent(trial.baseline or not options.agent)
+    return Server(port, example.workspace, agent, example.runs.get("train"), study,
+                  {trial.name: example}, trial=trial)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("participant", choices=PARTICIPANTS, help="P01–P10, or P00 for rehearsal.")
-    parser.add_argument("task", choices=TASKS)
+    parser.add_argument("task", nargs="?", choices=TASKS, help="Omit to run A then B with one command.")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--forms", type=Path, help="JSON containing the prefilled Google Forms links.")
     parser.add_argument("--data", type=Path, default=DATA)
@@ -152,21 +167,32 @@ def main():
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--agent", action="store_true", help="Use OpenAI for the SeeTheVibe condition.")
     args = parser.parse_args()
-    args.no_replay = condition(args.participant, args.task) == "baseline"
     args.run_limit = 300
     if not (DIST / "index.html").is_file():
         parser.error("프런트엔드를 먼저 빌드하세요. npm --prefix web run build")
-    agent = Agent(args.no_replay or not args.agent)
-    if args.agent and not args.no_replay and not agent.key:
+    tasks = [args.task] if args.task else list(TASKS)
+    uses_agent = args.agent and any(condition(args.participant, task) == "ours" for task in tasks)
+    if uses_agent and not Agent().key:
         parser.error("--agent requires OPENAI_API_KEY.")
     try:
         os.environ.setdefault("OMP_NUM_THREADS", "2")
         os.environ.setdefault("MKL_NUM_THREADS", "2")
-        trial = Trial(args)
-        example = ClassifierExample(trial.name, args, root=trial.root)
-        study = StudyLog(trial.folder / "logs")
-        with Server(args.port, example.workspace, agent, example.runs.get("train"), study,
-                    {trial.name: example}, trial=trial) as server:
+        if not args.resume:
+            for task in tasks:
+                if (args.data / args.participant / task).exists():
+                    parser.error(f"{args.participant}-{task} 기록이 이미 있습니다. --resume 또는 새 --data 위치를 사용하세요.")
+        # Prepare both workspaces before binding ports so a busy port can be retried with --resume.
+        trials = [Trial(args, task) for task in tasks]
+        with ExitStack() as stack:
+            trial = trials[0]
+            server = stack.enter_context(task_server(args, trial, args.port))
+            if not args.task:
+                # Separate origins keep stale tabs, study events and edits in their original task.
+                second = stack.enter_context(task_server(args, trials[1], 0))
+                second.trial.previous = trial
+                trial.next_port = second.server_port
+                Thread(target=second.serve_forever, daemon=True).start()
+                stack.callback(second.shutdown)
             print(f"{trial.code} · http://127.0.0.1:{server.server_port} · {trial.root}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
