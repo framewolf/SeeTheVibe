@@ -133,9 +133,11 @@ def demo_reply(message, annotations, snapshots):
                     return f'`{edit["path"]}`에 추가할 주석을 준비했어요. 적용하기 전에 변경 내용을 확인하세요.', [edit], []
         return "데모에서는 Python 함수나 클래스 선언을 첨부하면 주석을 미리 볼 수 있어요.", [], []
     if "검증 손실" in message and "몇 번" in message:
-        example = pipeline_example(annotations)
+        example = pipeline_example(attached_lines(annotations))
         if example:
             return example
+    if message.strip() == "run_epoch에서 학습과 검증은 어떻게 구분해?":
+        return classifier_example(attached_lines(annotations))
     blocks = []
     for annotation in annotations:
         summary = "\n".join(annotation["detail"].splitlines()[:3])
@@ -151,10 +153,33 @@ def demo_reply(message, annotations, snapshots):
     return "\n\n".join(blocks), [], []
 
 
-def pipeline_example(annotations):
+def attached_lines(annotations):
+    return {(e["path"], i): text.strip() for a in annotations for e in a["excerpts"]
+            for i, text in enumerate(e["text"].split("\n"), e["start"])}
+
+
+def classifier_example(lines):
+    """Explain the two example projects' shared loop only when the corresponding lines were sent."""
+    refs = {(path, text): dict(path=path, line=i) for (path, i), text in lines.items()}
+    train = refs.get(("train.py", 'train_loss, train_acc = run_epoch(model, loaders["train"], criterion, cfg.device, optimizer)'))
+    val = refs.get(("train.py", 'val_loss, val_acc = run_epoch(model, loaders["val"], criterion, cfg.device)'))
+    switch = refs.get(("utils.py", "training = optimizer is not None"))
+    updates = refs.get(("utils.py", "optimizer.step()"))
+    if switch:
+        message = "`optimizer`가 있으면 학습 모드, 없으면 평가 모드로 실행해요."
+        if updates and ("utils.py", "if training:") in refs:
+            message += " 학습할 때만 `optimizer.step()`으로 가중치를 갱신해요."
+        if train and val:
+            message += " `train.py`에서는 학습 호출에만 `optimizer`를 넘겨요."
+        return message, [], [ref for ref in (switch, updates, train, val) if ref]
+    if train and val:
+        return ("학습할 때만 `optimizer`를 넘겨요. 함수 내부의 처리 방식은 Agent Context에서 "
+                "`utils.py`의 `run_epoch`를 첨부한 뒤 다시 질문해 보세요.", [], [train, val])
+    return "지금 첨부한 코드에서 구분 조건을 찾지 못했어요. `utils.py`의 `run_epoch`를 첨부해 주세요.", [], []
+
+
+def pipeline_example(lines):
     """Guided local demo for examples/pipeline. Only use the source selected by the user."""
-    lines = {(e["path"], i): text.strip() for a in annotations for e in a["excerpts"]
-             for i, text in enumerate(e["text"].split("\n"), e["start"])}
     def find(file, statement):
         return next((dict(path=path, line=i) for (path, i), text in lines.items()
                      if path == file and text == statement), None)

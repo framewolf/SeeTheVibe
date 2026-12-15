@@ -27,7 +27,7 @@ function functionGuides(events: RunEvent[]) {
 
     // A loop can invoke the same function many times before moving to the next task.
     const last = previous?.owner
-    const repeat = last && last !== owner && owner === event && last.parent === event.parent &&
+    const repeat = last && last !== owner && owner === event && last.parent === event.parent && last.site === event.site &&
       last.thread === event.thread && sameFunction(last, event) && !event.raised && !last.raised
     if (previous && (last === owner || repeat)) {
       previous.end = event.id

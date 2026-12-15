@@ -3,6 +3,7 @@
 import argparse
 import json
 import mimetypes
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import secrets
@@ -17,17 +18,50 @@ from workspace import RequestError, Workspace
 
 APP_DIR = Path(__file__).resolve().parent
 DIST = APP_DIR / "web" / "dist"
+CLASSIFIERS = ("tabular-classifier", "digits-classifier")
+
+
+class ClassifierExample:
+    """Only the bundled workspaces and their two fixed commands are selectable from the browser."""
+
+    def __init__(self, name, args):
+        root = APP_DIR / "examples" / name
+        self.workspace = Workspace(root, root / ".codeboarding" / "analysis.json")
+        self.task = (root / "TASK.md").read_text(encoding="utf-8").split("\n---\n")[-1].strip()
+        self.runs = {}
+        if not args.no_replay:
+            for program in ("train", "evaluate"):
+                trace = root / ".seethevibe" / f"{program}.json"
+                self.runs[program] = Runtime(self.workspace, trace, f"{program}.py", args.python, args.run_limit)
+            # Evaluation reads the checkpoint written by training.
+            self.runs["evaluate"].recording = self.runs["train"].recording
+
+    def replay(self, program, record):
+        if program not in self.runs:
+            raise RequestError("이 예제에서 실행할 수 없는 프로그램입니다.", 404)
+        runtime = self.runs[program]
+        checkpoint = self.workspace.root / "checkpoints" / "last.pt"
+        if program == "evaluate" and not checkpoint.is_file():
+            message = "먼저 학습을 실행해 checkpoints/last.pt를 만들어 주세요."
+            if record:
+                raise RequestError(message, 409)
+            return dict(available=False, canRun=False, command="evaluate.py", blocked=message)
+        result = runtime.record() if record else runtime.snapshot()
+        if program == "evaluate" and result["available"]:
+            result["checkpointChanged"] = checkpoint.stat().st_mtime_ns > runtime.trace_path.stat().st_mtime_ns
+        return result
 
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, workspace, agent, runtime, study=None):
+    def __init__(self, port, workspace, agent, runtime, study=None, examples=None):
         super().__init__(("127.0.0.1", port), Handler)
         self.workspace = workspace
         self.agent = agent
         self.runtime = runtime
         self.study = study
+        self.examples = examples
         self.token = secrets.token_urlsafe(32)
         self.hosts = {f"{host}:{self.server_port}" for host in ("127.0.0.1", "localhost")}
 
@@ -71,6 +105,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def api(self, method, route, query):
         workspace, agent, runtime = self.server.workspace, self.server.agent, self.server.runtime
+        example = None
+        if self.server.examples:
+            name = self.headers.get("X-SeeTheVibe-Example", CLASSIFIERS[0])
+            example = self.server.examples.get(name)
+            if not example:
+                raise RequestError("등록되지 않은 예제입니다.", 404)
+            workspace = example.workspace
+            if (method, route) in (("GET", "/api/trace"), ("POST", "/api/trace/run")):
+                if method == "POST":
+                    self.read_json()
+                return example.replay(query.get("program", ["train"])[0], method == "POST")
         if route.startswith("/api/trace") and not runtime:
             raise RequestError("Run replay is turned off for this workspace.", 404)
         if method == "GET" and route == "/api/trace":
@@ -80,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
                 analysis = workspace.analysis
                 if route == "/api/workspace":
                     return dict(name=workspace.root.name, analysis=str(workspace.analysis_path),
+                                examples=list(self.server.examples or {}), task=example.task if example else None,
                                 description=analysis.description, initial=analysis.initial,
                                 fileCount=len(analysis.files), generatedAt=analysis.generated_at,
                                 mode=agent.mode, model=agent.model if agent.key else "Local demo",
@@ -159,7 +205,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace", type=Path, default=APP_DIR.parent / "CodeBoarding")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--workspace", type=Path)
+    group.add_argument("--examples", action="store_true", help="Open the bundled sensor and handwritten digit classifiers.")
     parser.add_argument("--analysis", type=Path, help="Path to analysis.json inside or outside the workspace.")
     parser.add_argument("--port", type=int, default=7618)
     parser.add_argument("--demo", action="store_true", help="Use the local demo even if an OpenAI key is configured.")
@@ -171,20 +219,32 @@ def main():
     parser.add_argument("--study-log", type=Path, metavar="FOLDER", help="Record interaction events of each browser session in this folder.")
     parser.add_argument("--study-log-messages", action="store_true", help="Also record the text of chat messages in the study log.")
     args = parser.parse_args()
-    analysis_path = (args.analysis or args.workspace / ".codeboarding" / "analysis.json").resolve()
+    if args.examples and (args.analysis or args.trace or args.run):
+        parser.error("--examples selects its own maps, traces and programs.")
+    root = args.workspace or APP_DIR.parent / "CodeBoarding"
+    analysis_path = (args.analysis or root / ".codeboarding" / "analysis.json").resolve()
     try:
-        workspace = Workspace(args.workspace, analysis_path)
+        examples = None
+        if args.examples:
+            # These small CPU models run poorly when every batch starts dozens of threads.
+            os.environ.setdefault("OMP_NUM_THREADS", "2")
+            os.environ.setdefault("MKL_NUM_THREADS", "2")
+            examples = {name: ClassifierExample(name, args) for name in CLASSIFIERS}
+            default = examples[CLASSIFIERS[0]]
+            workspace, runtime = default.workspace, default.runs.get("train")
+        else:
+            workspace = Workspace(root, analysis_path)
+            trace_path = (args.trace or workspace.root / ".seethevibe" / "trace.json").resolve()
+            runtime = None if args.no_replay else Runtime(workspace, trace_path, args.run, args.python, args.run_limit)
         agent = Agent(args.demo)
-        trace_path = (args.trace or workspace.root / ".seethevibe" / "trace.json").resolve()
-        runtime = None if args.no_replay else Runtime(workspace, trace_path, args.run, args.python, args.run_limit)
         study = StudyLog(args.study_log.resolve(), args.study_log_messages) if args.study_log else None
-        with Server(args.port, workspace, agent, runtime, study) as server:
+        with Server(args.port, workspace, agent, runtime, study, examples) as server:
             print(f"SeeTheVibe · http://127.0.0.1:{server.server_port} · {workspace.root.name} · {agent.mode}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         return 0
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        print(f"SeeTheVibe could not start with {analysis_path}: {exc}", file=sys.stderr)
+        print(f"SeeTheVibe could not start with {'--examples' if args.examples else analysis_path}: {exc}", file=sys.stderr)
         return 1
     return 0
 

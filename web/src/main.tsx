@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { AlertCircle, Blocks, Check, ChevronRight, CircleHelp, FileDiff, FolderCode, GitFork, RefreshCw, X } from 'lucide-react'
 import { api, graphUrl } from './api'
 import { ChatPanel } from './ChatPanel'
+import { ExamplePicker } from './ClassifierExamples'
 import { ContextDialog } from './ContextPanel'
 import { attachmentIds, CONTEXT_FILES, useAgentContext } from './agentContext'
 import { Modal } from './Modal'
@@ -18,7 +19,7 @@ import { lineNotes } from './runValues'
 import type { PaneSizes } from './PaneDivider'
 import type { Jump, RunMark } from './SourcePanel'
 import { basename, itemTitle } from './types'
-import type { Annotation, Document, Graph, GraphLocation, Item, Proposal, Reference, Reply, Run, Source, Turn, WorkspaceInfo } from './types'
+import type { Annotation, Document, Graph, GraphLocation, Item, Program, Proposal, Reference, Reply, Run, Source, Turn, WorkspaceInfo } from './types'
 import '@fontsource-variable/inter/index.css'
 import './styles.css'
 import './context.css'
@@ -65,6 +66,10 @@ function App() {
   const [mapExpanded, setMapExpanded] = useState(false)
   const [resizing, setResizing] = useState(false)
   const [run, setRun] = useState<Run | null>(null)
+  const [program, setProgram] = useState<Program>('train')
+  const example = !!info?.examples?.length
+  const programQuery = example ? `?program=${program}` : ''
+  const traceRequest = useRef(0)
   const [runMode, setRunMode] = useState(false)
   const [runState, setRunState] = useState({ recording: false, error: '' })
   const [requestedStep, setStep] = useState(0)
@@ -127,20 +132,40 @@ function App() {
 
   useEffect(() => {
     if (!info?.replay) return
-    let current = true
-    api<Run>('trace').then(value => { if (current) { setRun(value); setRunState({ recording: false, error: '' }) } })
-      .catch(error => { if (current) setRunState({ recording: false, error: errorMessage(error) }) })
-    return () => { current = false }
-  }, [revision, info?.replay])
+    const request = ++traceRequest.current
+    api<Run>('trace' + programQuery).then(value => {
+      if (request === traceRequest.current) { setRun(value); setRunState({ recording: false, error: '' }) }
+    }).catch(error => {
+      if (request === traceRequest.current) setRunState({ recording: false, error: errorMessage(error) })
+    })
+  }, [revision, info?.replay, programQuery])
 
   // A saved edit can make the recorded run older than its sources.
-  const refreshRun = () => { if (info?.replay) api<Run>('trace').then(setRun).catch(() => undefined) }
+  const refreshRun = () => {
+    if (!info?.replay || runState.recording) return
+    const request = traceRequest.current
+    api<Run>('trace' + programQuery).then(value => {
+      if (request === traceRequest.current) setRun(value)
+    }).catch(() => undefined)
+  }
 
   useEffect(() => {
     // Files may have been edited in another program while this tab was in the background.
     window.addEventListener('focus', refreshRun)
     return () => window.removeEventListener('focus', refreshRun)
-  }, [info?.replay])
+  }, [info?.replay, programQuery, runState.recording])
+
+  const chooseProgram = (next: Program) => {
+    if (program === next || runState.recording) return
+    ++traceRequest.current
+    setProgram(next)
+    setRun(null)
+    setStep(0)
+    setFollow(true)
+    setRunState({ recording: false, error: '' })
+    if (location.level === 'symbols' || location.scope !== 'root') setLocation(OVERVIEW)
+    setSelected(null)
+  }
 
   const step = Math.max(0, Math.min(requestedStep, (run?.events?.length || 1) - 1))
   const call = runMode && run?.available ? run.events[step] : undefined
@@ -171,14 +196,15 @@ function App() {
   const overlay = useMemo(() => runIndex && run ? overlayAt(runIndex, run, step) : null, [runIndex, run, step])
 
   const recordRun = async () => {
+    ++traceRequest.current
     setRunState({ recording: true, error: '' })
     const started = performance.now()
     try {
-      const recorded = await api<Run>('trace/run', {})
+      const recorded = await api<Run>('trace/run' + programQuery, {})
       track('record', { calls: recorded.events.length, status: recorded.status, ms: Math.round(performance.now() - started) })
       setRun(recorded)
       setStep(0)
-      setAnnotations(previous => previous.filter(annotation => annotation.item.kind !== 'step'))
+      setAnnotations(previous => previous.filter(({ item }) => item.kind !== 'step' || (example && item.program !== program)))
       setRunState({ recording: false, error: '' })
       setNotice(`실행 과정 ${recorded.events.length}단계를 기록했어요.`)
     } catch (error) { track('record-error', { error: errorMessage(error) }); setRunState({ recording: false, error: errorMessage(error) }) }
@@ -218,6 +244,7 @@ function App() {
   const reveal = (annotation: Annotation) => {
     context.close()
     if (annotation.item.kind === 'step') {
+      if (annotation.item.program) chooseProgram(annotation.item.program)
       setRunMode(true)
       setStep(Number(annotation.item.id.split(':').at(-1)))
       setMobilePanel('map')
@@ -447,7 +474,14 @@ function App() {
     <header className="app-header">
       <div className="identity"><span className="brand-mark"><Blocks size={20} strokeWidth={2.1} /></span><span>SeeTheVibe</span></div>
       <ChevronRight size={14} className="header-divider" />
-      <div className="workspace-name" title={info?.analysis}><FolderCode size={16} />{info?.name || 'Workspace'}</div>
+      {example && info ? <ExamplePicker info={info} disabled={runState.recording || saving || applying || pending}
+        onStart={() => {
+          if (!info.initial) return
+          setRunMode(false)
+          navigate({ scope: 'root', level: 'symbols', file: info.initial.path })
+          void openFile(info.initial)
+        }} /> :
+        <div className="workspace-name" title={info?.analysis}><FolderCode size={16} />{info?.name || 'Workspace'}</div>}
       <div className="header-actions">
         <button className="icon-button" aria-label="Reload CodeBoarding map" title="Reload CodeBoarding map" onClick={() => void reload()} disabled={reloading || pending || applying}><RefreshCw size={16} className={reloading ? 'spinning' : ''} /></button>
         <button className="icon-button" aria-label="Workspace help" title="Workspace help" onClick={() => { track('help'); setHelp(true) }}><CircleHelp size={17} /></button>
@@ -466,9 +500,10 @@ function App() {
         canExpand={hasSource && !context.enabled} resizing={resizing} {...graphState}
         overlay={overlay} canReplay={!!info?.replay} runMode={runMode} runAvailable={!!run?.available} onNextCall={nextCall}
         onRunMode={shown => { if (shown) context.close(); track('run-mode', { shown }); setRunMode(shown); setFollow(true); if (!shown && selected?.item.kind === 'edge' && selected.item.runtime) setSelected(null) }}>
-        {runMode && <RunPanel run={run} step={step} guide={inlineGuide && guide} outside={!!overlay?.outside} attached={annotations.map(entry => entry.item.id)} {...runState}
+        {runMode && <RunPanel key={program} program={example ? program : undefined} onProgram={chooseProgram}
+          run={run} step={step} guide={inlineGuide && guide} outside={!!overlay?.outside} attached={annotations.map(entry => entry.item.id)} {...runState}
           follow={follow} onFollow={() => { track('follow', { on: true }); setFollow(true) }}
-          onStep={setStep} onRecord={() => void recordRun()} onAttach={item => attach(item)}
+          onStep={setStep} onRecord={() => void recordRun()} onAttach={item => attach(example ? { ...item, program } : item)}
           onShowEverywhere={() => navigate({ scope: 'root', level: 'files' })} />}
       </GraphPanel>
       {layout === 'editor' && <PaneDivider left="map" right="source" label="Resize Architecture and Source"

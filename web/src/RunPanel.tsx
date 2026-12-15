@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
 import { AlertCircle, ArrowRight, ChevronLeft, ChevronRight, Code2, Paperclip, Pause, Play, RotateCw, StepBack, StepForward } from 'lucide-react'
 import { Modal } from './Modal'
+import { ExampleControls } from './ClassifierExamples'
 import { changedValues, format, plain, shortType } from './runValues'
-import type { Comparison, Named, Run, RunEvent, Statistics, StepItem, Value } from './types'
+import type { Comparison, Named, Program, Run, RunEvent, Statistics, StepItem, Value } from './types'
 
 const SPEEDS = [0.5, 1, 2, 4]
 const STEP_DELAY = 3000
@@ -162,6 +163,7 @@ function Compare({ comparison, events, onStep, onClose }: { comparison: Comparis
 }
 
 type Props = {
+  program?: Program; onProgram: (program: Program) => void;
   guide: ReactNode;
   run: Run | null; step: number; outside: boolean; recording: boolean; error: string; attached: string[]; follow: boolean;
   onFollow: () => void; onStep: (step: number) => void; onRecord: () => void; onAttach: (item: StepItem) => void; onShowEverywhere: () => void;
@@ -179,7 +181,7 @@ function highlights(events: RunEvent[]) {
   return [...new Set([...first.values(), ...last.values()])].sort((a, b) => a - b)
 }
 
-export function RunPanel({ run, step, guide, outside, recording, error, attached, follow, onFollow, onStep, onRecord, onAttach, onShowEverywhere }: Props) {
+export function RunPanel({ run, step, guide, outside, recording, error, attached, follow, onFollow, onStep, onRecord, onAttach, onShowEverywhere, program: exampleProgram, onProgram }: Props) {
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [skip, setSkip] = useState(true)
@@ -229,17 +231,20 @@ export function RunPanel({ run, step, guide, outside, recording, error, attached
   }, [last, step, playing, upcoming])
 
   const program = run?.command || 'the program'
+  const controls = exampleProgram && <ExampleControls run={run} program={exampleProgram} recording={recording}
+    onProgram={onProgram} onPause={() => setPlaying(false)} onStep={onStep} />
   const record = run?.canRun && <button className={`button ${run.available && !run.stale ? 'subtle' : 'primary'}`} disabled={recording} onClick={() => { setPlaying(false); onRecord() }}
     title={run.available ? `Run ${program} again and replace this recording` : undefined}>
     <RotateCw size={13} className={recording ? 'spinning' : ''} />{recording ? 'Running…' : run.available ? 'Run again' : 'Run and record'}
   </button>
   if (!run || !run.available || !event) {
     return <section className="run-panel" aria-label="Replay">
+      {controls}
       <div className="run-empty">
         <Play size={22} aria-hidden="true" />
-        <strong>{!run ? 'Loading…' : run.available ? 'Nothing from this workspace ran.' : 'See what happens when the code runs'}</strong>
+        <strong>{run?.blocked || (!run ? 'Loading…' : run.available ? 'Nothing from this workspace ran.' : 'See what happens when the code runs')}</strong>
         {run?.canRun && <span><code>{program}</code>을 한 번 실행하고 함수 호출과 입출력을 기록해요. 지도에서 한 단계씩 확인하세요.</span>}
-        {run && !run.canRun && <span>서버를 시작할 때 <code>--run "main.py"</code>로 기록할 프로그램을 지정하세요.</span>}
+        {run && !run.canRun && !run.blocked && <span>서버를 시작할 때 <code>--run "main.py"</code>로 기록할 프로그램을 지정하세요.</span>}
         {record}
         {error && <p className="run-notice error" role="alert"><AlertCircle size={14} />{error}</p>}
       </div>
@@ -259,6 +264,7 @@ export function RunPanel({ run, step, guide, outside, recording, error, attached
   const about = [`${program}, recorded ${localTime(run.recordedAt)}`, run.dropped > 0 && `${run.dropped} repeated steps were counted but not recorded`,
     run.trimmed && 'line details near the end were left out'].filter(Boolean).join('; ')
   return <section className="run-panel" aria-label="Replay">
+    {controls}
     <p className="run-sentence" title={event.name === '<module>' ? event.file : `${event.name} in ${event.file}`}>
       {event.name === '<module>' ? <><strong>{event.file}</strong> starts running</>
         : caller && caller.name !== '<module>' ? <><button title="Go to the step that called it" onClick={() => go(caller.id)}>{caller.name}</button> runs <strong>{event.name}</strong></>
@@ -280,7 +286,8 @@ export function RunPanel({ run, step, guide, outside, recording, error, attached
     {error && <p className="run-notice error" role="alert"><AlertCircle size={14} />{error}</p>}
     {run.error && <p className="run-notice error" role="status"><AlertCircle size={14} /><span>The program stopped with an error: {run.error.type}: {run.error.message}</span>
       {failing != null && <button className="text-button" disabled={failing === event.id} onClick={() => go(failing)}>Show where</button>}</p>}
-    {run.stale && <p className="run-notice" role="status"><AlertCircle size={14} />The code has changed. Press Run again to update the replay.</p>}
+    {run.checkpointChanged ? <p className="run-notice" role="status">저장된 모델이 바뀌었어요. Run again으로 다시 평가하세요.</p> :
+      run.stale && <p className="run-notice" role="status"><AlertCircle size={14} />The code has changed. Press Run again to update the replay.</p>}
     {run.comparison && !run.stale && <p className="run-notice changed" role="status">The program behaved differently this time.<button className="text-button" onClick={() => { setPlaying(false); setComparing(true) }}>See what changed</button></p>}
     <div className="run-body" ref={body} onPointerDown={() => setPlaying(false)}>
       {guide}

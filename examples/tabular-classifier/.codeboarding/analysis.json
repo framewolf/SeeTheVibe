@@ -1,0 +1,639 @@
+{
+ "description": "센서 20개의 측정값으로 기계 상태를 분류합니다. 정상 데이터가 약 90%인 상황에서 전체 정확도와 고장별 재현율을 비교해 보세요.",
+ "metadata": {
+  "generated_at": "2026-12-15T10:57:53+00:00",
+  "generator": "SeeTheVibe indexer"
+ },
+ "components": [
+  {
+   "component_id": "1",
+   "name": "학습 · Train",
+   "description": "매 회차 같은 손실 함수를 학습과 검증에 넘깁니다. 학습할 때만 optimizer를 전달하는 부분을 찾아보세요.",
+   "file_methods": [
+    "train.main"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "train.main",
+     "reference_file": "train.py",
+     "reference_start_line": 18,
+     "reference_end_line": 51
+    }
+   ]
+  },
+  {
+   "component_id": "2",
+   "name": "평가 · Evaluate",
+   "description": "저장한 모델로 테스트 데이터를 예측하고 정상, 경미한 고장, 중대한 고장별 정밀도와 재현율을 출력합니다.",
+   "file_methods": [
+    "evaluate.main"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "evaluate.main",
+     "reference_file": "evaluate.py",
+     "reference_start_line": 16,
+     "reference_end_line": 30
+    }
+   ]
+  },
+  {
+   "component_id": "3",
+   "name": "설정 · Config",
+   "description": "데이터 크기, 은닉층 너비, 학습 횟수와 배치 크기의 기본값을 정의하고 실행 인자를 읽습니다.",
+   "file_methods": [
+    "config.Config",
+    "config._str2bool",
+    "config.get_config"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "config.Config",
+     "reference_file": "config.py",
+     "reference_start_line": 12,
+     "reference_end_line": 30
+    },
+    {
+     "qualified_name": "config._str2bool",
+     "reference_file": "config.py",
+     "reference_start_line": 33,
+     "reference_end_line": 34
+    },
+    {
+     "qualified_name": "config.get_config",
+     "reference_file": "config.py",
+     "reference_start_line": 37,
+     "reference_end_line": 44
+    }
+   ]
+  },
+  {
+   "component_id": "4",
+   "name": "센서 데이터 · Data",
+   "description": "클래스 비율이 불균형한 센서 데이터를 만들고 세 집합으로 나눕니다. 학습 데이터의 평균과 표준편차로 표준화합니다.",
+   "file_methods": [
+    "data.load_splits",
+    "data.make_loaders"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "data.load_splits",
+     "reference_file": "data.py",
+     "reference_start_line": 18,
+     "reference_end_line": 50
+    },
+    {
+     "qualified_name": "data.make_loaders",
+     "reference_file": "data.py",
+     "reference_start_line": 53,
+     "reference_end_line": 59
+    }
+   ]
+  },
+  {
+   "component_id": "5",
+   "name": "분류기 · MLP",
+   "description": "센서 값 20개를 입력받아 세 가지 기계 상태에 대한 점수를 계산합니다.",
+   "file_methods": [
+    "model.MLP",
+    "model.MLP.__init__",
+    "model.MLP.forward"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "model.MLP",
+     "reference_file": "model.py",
+     "reference_start_line": 5,
+     "reference_end_line": 20
+    }
+   ]
+  },
+  {
+   "component_id": "6",
+   "name": "학습과 검증 · Utils",
+   "description": "run_epoch에서 손실과 정확도를 계산합니다. 평가용 예측과 체크포인트 저장·불러오기도 담당합니다.",
+   "file_methods": [
+    "utils.set_seed",
+    "utils.run_epoch",
+    "utils.predict",
+    "utils.save_checkpoint",
+    "utils.load_checkpoint"
+   ],
+   "components": [],
+   "key_entities": [
+    {
+     "qualified_name": "utils.set_seed",
+     "reference_file": "utils.py",
+     "reference_start_line": 10,
+     "reference_end_line": 13
+    },
+    {
+     "qualified_name": "utils.run_epoch",
+     "reference_file": "utils.py",
+     "reference_start_line": 16,
+     "reference_end_line": 41
+    },
+    {
+     "qualified_name": "utils.predict",
+     "reference_file": "utils.py",
+     "reference_start_line": 45,
+     "reference_end_line": 52
+    }
+   ]
+  }
+ ],
+ "components_relations": [
+  {
+   "src_id": "2",
+   "dst_id": "3",
+   "src_name": "평가 · Evaluate",
+   "dst_name": "설정 · Config",
+   "relation": "calls Config",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "evaluate.main",
+     "target": "config.Config",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 22,
+       "column": 10
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "2",
+   "dst_id": "4",
+   "src_name": "평가 · Evaluate",
+   "dst_name": "센서 데이터 · Data",
+   "relation": "calls make_loaders",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "evaluate.main",
+     "target": "data.make_loaders",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 27,
+       "column": 14
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "2",
+   "dst_id": "5",
+   "src_name": "평가 · Evaluate",
+   "dst_name": "분류기 · MLP",
+   "relation": "calls MLP",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "evaluate.main",
+     "target": "model.MLP.__init__",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 24,
+       "column": 12
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "2",
+   "dst_id": "6",
+   "src_name": "평가 · Evaluate",
+   "dst_name": "학습과 검증 · Utils",
+   "relation": "calls load_checkpoint, predict",
+   "evidence": "2 call sites",
+   "key_edges": [
+    {
+     "source": "evaluate.main",
+     "target": "utils.load_checkpoint",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 21,
+       "column": 11
+      }
+     ]
+    },
+    {
+     "source": "evaluate.main",
+     "target": "utils.predict",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 28,
+       "column": 20
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "3",
+   "src_name": "학습 · Train",
+   "dst_name": "설정 · Config",
+   "relation": "calls get_config",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "train.main",
+     "target": "config.get_config",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 19,
+       "column": 10
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "4",
+   "src_name": "학습 · Train",
+   "dst_name": "센서 데이터 · Data",
+   "relation": "calls make_loaders",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "train.main",
+     "target": "data.make_loaders",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 22,
+       "column": 14
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "5",
+   "src_name": "학습 · Train",
+   "dst_name": "분류기 · MLP",
+   "relation": "calls MLP",
+   "evidence": "1 call sites",
+   "key_edges": [
+    {
+     "source": "train.main",
+     "target": "model.MLP.__init__",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 28,
+       "column": 12
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "src_id": "1",
+   "dst_id": "6",
+   "src_name": "학습 · Train",
+   "dst_name": "학습과 검증 · Utils",
+   "relation": "calls run_epoch, save_checkpoint, set_seed",
+   "evidence": "4 call sites",
+   "key_edges": [
+    {
+     "source": "train.main",
+     "target": "utils.run_epoch",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 34,
+       "column": 32
+      },
+      {
+       "line": 35,
+       "column": 28
+      }
+     ]
+    },
+    {
+     "source": "train.main",
+     "target": "utils.save_checkpoint",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 48,
+       "column": 4
+      }
+     ]
+    },
+    {
+     "source": "train.main",
+     "target": "utils.set_seed",
+     "description": "",
+     "call_sites": [
+      {
+       "line": 20,
+       "column": 4
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "files": {
+  "config.py": {
+   "content_hash": "7158899f7f424487",
+   "methods": {}
+  },
+  "data.py": {
+   "content_hash": "50e44fa526ba5af4",
+   "methods": {}
+  },
+  "evaluate.py": {
+   "content_hash": "aae6781aad057f70",
+   "methods": {}
+  },
+  "model.py": {
+   "content_hash": "a2b9ea2915209d55",
+   "methods": {}
+  },
+  "train.py": {
+   "content_hash": "3b6b8c96c6263ad0",
+   "methods": {}
+  },
+  "utils.py": {
+   "content_hash": "607c7987ec258e8e",
+   "methods": {}
+  }
+ },
+ "methods_index": {
+  "config.Config": {
+   "file_path": "config.py",
+   "qualified_name": "config.Config",
+   "start_line": 12,
+   "end_line": 30,
+   "type": "class"
+  },
+  "config._str2bool": {
+   "file_path": "config.py",
+   "qualified_name": "config._str2bool",
+   "start_line": 33,
+   "end_line": 34,
+   "type": "function"
+  },
+  "config.get_config": {
+   "file_path": "config.py",
+   "qualified_name": "config.get_config",
+   "start_line": 37,
+   "end_line": 44,
+   "type": "function"
+  },
+  "data.load_splits": {
+   "file_path": "data.py",
+   "qualified_name": "data.load_splits",
+   "start_line": 18,
+   "end_line": 50,
+   "type": "function"
+  },
+  "data.make_loaders": {
+   "file_path": "data.py",
+   "qualified_name": "data.make_loaders",
+   "start_line": 53,
+   "end_line": 59,
+   "type": "function"
+  },
+  "evaluate.main": {
+   "file_path": "evaluate.py",
+   "qualified_name": "evaluate.main",
+   "start_line": 16,
+   "end_line": 30,
+   "type": "function"
+  },
+  "model.MLP": {
+   "file_path": "model.py",
+   "qualified_name": "model.MLP",
+   "start_line": 5,
+   "end_line": 20,
+   "type": "class"
+  },
+  "model.MLP.__init__": {
+   "file_path": "model.py",
+   "qualified_name": "model.MLP.__init__",
+   "start_line": 6,
+   "end_line": 17,
+   "type": "method"
+  },
+  "model.MLP.forward": {
+   "file_path": "model.py",
+   "qualified_name": "model.MLP.forward",
+   "start_line": 19,
+   "end_line": 20,
+   "type": "method"
+  },
+  "train.main": {
+   "file_path": "train.py",
+   "qualified_name": "train.main",
+   "start_line": 18,
+   "end_line": 51,
+   "type": "function"
+  },
+  "utils.set_seed": {
+   "file_path": "utils.py",
+   "qualified_name": "utils.set_seed",
+   "start_line": 10,
+   "end_line": 13,
+   "type": "function"
+  },
+  "utils.run_epoch": {
+   "file_path": "utils.py",
+   "qualified_name": "utils.run_epoch",
+   "start_line": 16,
+   "end_line": 41,
+   "type": "function"
+  },
+  "utils.predict": {
+   "file_path": "utils.py",
+   "qualified_name": "utils.predict",
+   "start_line": 45,
+   "end_line": 52,
+   "type": "function"
+  },
+  "utils.save_checkpoint": {
+   "file_path": "utils.py",
+   "qualified_name": "utils.save_checkpoint",
+   "start_line": 55,
+   "end_line": 58,
+   "type": "function"
+  },
+  "utils.load_checkpoint": {
+   "file_path": "utils.py",
+   "qualified_name": "utils.load_checkpoint",
+   "start_line": 61,
+   "end_line": 62,
+   "type": "function"
+  }
+ },
+ "edges": [
+  [
+   "config.get_config",
+   "config.Config",
+   [
+    [
+     44,
+     11
+    ]
+   ],
+   ""
+  ],
+  [
+   "data.make_loaders",
+   "data.load_splits",
+   [
+    [
+     56,
+     24
+    ]
+   ],
+   ""
+  ],
+  [
+   "evaluate.main",
+   "config.Config",
+   [
+    [
+     22,
+     10
+    ]
+   ],
+   ""
+  ],
+  [
+   "evaluate.main",
+   "data.make_loaders",
+   [
+    [
+     27,
+     14
+    ]
+   ],
+   ""
+  ],
+  [
+   "evaluate.main",
+   "model.MLP.__init__",
+   [
+    [
+     24,
+     12
+    ]
+   ],
+   ""
+  ],
+  [
+   "evaluate.main",
+   "utils.load_checkpoint",
+   [
+    [
+     21,
+     11
+    ]
+   ],
+   ""
+  ],
+  [
+   "evaluate.main",
+   "utils.predict",
+   [
+    [
+     28,
+     20
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.main",
+   "config.get_config",
+   [
+    [
+     19,
+     10
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.main",
+   "data.make_loaders",
+   [
+    [
+     22,
+     14
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.main",
+   "model.MLP.__init__",
+   [
+    [
+     28,
+     12
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.main",
+   "utils.run_epoch",
+   [
+    [
+     34,
+     32
+    ],
+    [
+     35,
+     28
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.main",
+   "utils.save_checkpoint",
+   [
+    [
+     48,
+     4
+    ]
+   ],
+   ""
+  ],
+  [
+   "train.main",
+   "utils.set_seed",
+   [
+    [
+     20,
+     4
+    ]
+   ],
+   ""
+  ]
+ ]
+}

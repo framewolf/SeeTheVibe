@@ -9,7 +9,8 @@ export type EdgeItem = {
   id: string; title: string; label: string; detail: string; refs: Reference[]; kind: 'edge';
   source: string; target: string; count: number; runtime?: boolean;
 }
-export type StepItem = { id: string; title: string; detail: string; refs: Reference[]; kind: 'step' }
+export type Program = 'train' | 'evaluate'
+export type StepItem = { id: string; title: string; detail: string; refs: Reference[]; kind: 'step'; program?: Program }
 export type Item = NodeItem | EdgeItem | StepItem
 export type GraphLocation = { scope: string; level: Level; file?: string }
 export type Graph = GraphLocation & {
@@ -17,6 +18,7 @@ export type Graph = GraphLocation & {
 }
 export type WorkspaceInfo = {
   name: string; description: string; analysis: string; generatedAt: string;
+  examples: string[]; task?: string; initial: Reference | null;
   fileCount: number; mode: 'demo' | 'openai'; model: string; replay: boolean; studyLog?: boolean; studyMessages?: boolean;
 }
 export type Source = { path: string; content: string; version: string; stale: boolean }
@@ -55,6 +57,7 @@ export type Comparison = {
   status: string[]; printed: string[]; durationMs: number[];
 }
 export type Run = {
+  blocked?: string; checkpointChanged?: boolean;
   available: boolean; canRun: boolean; command: string; stale: boolean; stamp: string; recordedAt: string; status: 'completed' | 'failed';
   error: { type: string; message: string; file: string | null; line: number | null; event: number | null } | null;
   durationMs: number; events: RunEvent[]; sources: Record<string, Record<string, string>>; trimmed: boolean; comparison: Comparison | null; output: RunOutput[]; images: string[]; totals: RunTotal[]; dropped: number;

@@ -60,6 +60,8 @@ export function ChatPanel({ info, annotations, turns, pending, changes, showAtta
         <h2>어떤 코드가 궁금하세요?</h2>
         <p>지도에서 파일이나 함수를 첨부하세요. Agent Context에서 어떤 코드가 함께 전송되는지 볼 수 있어요.</p>
         <div className="starters">
+          {!!info?.examples?.length && annotations.some(a => a.item.refs.some(r => r.path === 'train.py' || r.path === 'utils.py')) &&
+            <button onClick={() => preset('run_epoch에서 학습과 검증은 어떻게 구분해?')}><MessageSquare size={16} /><span>예제 질문 · 학습과 검증 구분하기</span><ChevronRight size={15} /></button>}
           {annotations.some(a => a.item.id === 'symbol:train.train_loop') &&
             <button onClick={() => preset('기본 설정에서 검증 손실이 몇 번 연속 개선되지 않으면 학습이 멈춰?')}><MessageSquare size={16} /><span>예제 질문 · 학습이 언제 멈추나요?</span><ChevronRight size={15} /></button>}
           <button onClick={() => preset(EXPLAIN)}><MessageSquare size={16} /><span>선택한 코드 설명하기</span><ChevronRight size={15} /></button>

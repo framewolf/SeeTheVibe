@@ -46,7 +46,8 @@ class Runtime:
             if not self.cache or self.cache[0] != version or self.cache[1] is not analysis:
                 try:
                     trace = json.loads(self.trace_path.read_text(encoding="utf-8"))
-                    self.cache = (version, analysis, project(trace, analysis))
+                    previous = self.cache[2]["stamp"] if self.cache else None
+                    self.cache = (version, analysis, project(trace, analysis, previous))
                 except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                     raise RequestError(UNREADABLE, 422) from exc
             run = self.cache[2]
@@ -161,7 +162,7 @@ def signature(path):
     return stat.st_ino, stat.st_mtime_ns, stat.st_size
 
 
-def project(trace, analysis):
+def project(trace, analysis, previous_stamp=None):
     """Validate a trace and attach the symbol, owning components, and chat context of every call."""
     if trace.get("version") != 2 or not isinstance(trace["events"], list):
         raise ValueError("Unsupported trace.")
@@ -189,8 +190,10 @@ def project(trace, analysis):
             raise ValueError("A call has no location.")
         events.append(dict(row, **target(row["file"], row["name"], row["line"])))
 
-    for key in [key for key in analysis.elements if key.startswith("trace:")]:
-        del analysis.elements[key]
+    # Training and evaluation can share a map. Only replace this recording's attachments.
+    if previous_stamp:
+        for key in [key for key in analysis.elements if key.startswith(f"trace:{previous_stamp}:")]:
+            del analysis.elements[key]
     output = [chunk for chunk in trace.get("output", []) if isinstance(chunk.get("text"), str)]
     for event in events:
         if not event["indexed"]:
@@ -204,11 +207,12 @@ def project(trace, analysis):
             lines.append(f"Called from {caller['name']} at {caller['file']}:{event['site']}.")
             if caller["indexed"]:
                 refs.append(reference(caller["file"], event["site"], event["site"], f"Call site · {caller['name']}"))
+        # A model and its optimizer can fill the entire attachment budget on their own.
+        if event.get("result"):
+            lines.append(f"Returned: {render(event['result'])}")
         for label, key in (("Arguments", "args"), ("Changed during the call", "changed"), ("Locals at return", "locals")):
             if event.get(key):
                 lines.append(f"{label}: " + "; ".join(f"{item['name']} = {render(item['value'])}" for item in event[key]))
-        if event.get("result"):
-            lines.append(f"Returned: {render(event['result'])}")
         steps = [step for step in event.get("lines", []) if step.get("changes")]
         if steps:
             lines.append("Line by line, after each statement ran:")
@@ -272,6 +276,8 @@ def render(value):
     if kind == "sequence" and "shape" in value:
         return f"{name} of {value['shape'][0]} rows × {value['shape'][1]} numbers{spread}"
     if kind == "sequence" and "series" in value:
+        if value.get("length") == len(value["series"]) <= 8:
+            return f"{name} {value['series']}"
         return f"{name} of {value.get('length', 0)} numbers{spread}"
     if kind == "sequence":
         items = ", ".join(render(item) for item in value.get("items", []))
