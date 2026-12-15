@@ -1,4 +1,5 @@
 import { token } from './api'
+import type { Trial } from './types'
 
 type Field = string | number | boolean | null | string[]
 type Event = { type: string; at: number; data?: Record<string, Field> }
@@ -31,13 +32,14 @@ export function track(type: string, data?: Record<string, Field | undefined>) {
   else if (!timer) timer = window.setTimeout(() => flush(), FLUSH_DELAY)
 }
 
-/** Start a study session; participant, task, and condition come from the page address, and the replay state from the server. */
-export function startStudy(replay: boolean) {
+/** Assigned sessions use the server's labels even if someone changes the address. */
+export function startStudy(replay: boolean, trial?: Trial) {
   if (enabled) return
   enabled = true
   const query = new URLSearchParams(window.location.search)
-  track('session', { session, iso: new Date().toISOString(), participant: query.get('participant') || '',
-    task: query.get('task') || '', condition: query.get('condition') || '', replay, width: window.innerWidth, height: window.innerHeight })
+  track('session', { session, iso: new Date().toISOString(), participant: trial?.participant ?? query.get('participant') ?? '',
+    task: trial?.task ?? query.get('task') ?? '', condition: trial?.condition ?? query.get('condition') ?? '',
+    replay, width: window.innerWidth, height: window.innerHeight })
   document.addEventListener('visibilitychange', () => {
     track(document.visibilityState === 'hidden' ? 'hidden' : 'visible')
     if (document.visibilityState === 'hidden') flush(true)

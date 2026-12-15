@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from datetime import datetime
 import json
 from pathlib import Path
 import sys
@@ -65,17 +66,46 @@ def read(path):
     return rows
 
 
+def trial_rows(directory):
+    """Merge page visits for each assigned task. Leave Google scores blank for the Forms export."""
+    for path in sorted(directory.glob("P[0-9][0-9]/[AB]/session.json")):
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if state["participant"] == "P00":
+            continue
+        before = state.get("before", {}).get("understanding")
+        after = state.get("after", {})
+        post = after.get("understanding")
+        obstacle = after.get("obstacle", "")
+        if obstacle.lstrip().startswith(("=", "+", "-", "@")):
+            obstacle = "'" + obstacle
+        elapsed = None
+        if "finished" in state:
+            elapsed = (datetime.fromisoformat(state["finished"]) - datetime.fromisoformat(state["started"])).total_seconds()
+        events = [event for log in (path.parent / "logs").glob("*.jsonl") for event in read(log)]
+        yield dict(
+            code=state["participant"] + "-" + state["task"], participant=state["participant"], task=state["task"],
+            condition=state["condition"], survey=state["survey"], agent=state["agent"], phase=state["phase"],
+            q1_before=before, q2_tracing=after.get("tracing"), q3_interface=after.get("interface"),
+            q4_obstacle=obstacle, q5_after=post, change=post - before if before and post else None,
+            elapsed_s=elapsed, replay_opened=any(e["type"] == "run-mode" and e.get("shown") for e in events),
+            runs_recorded=sum(e["type"] == "record" for e in events),
+            replay_steps=sum(e["type"] == "step" for e in events),
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("logs", type=Path, help="Folder that holds the session .jsonl files.")
+    parser.add_argument("logs", type=Path, help="Folder with session logs, or the study data folder with --trials.")
+    parser.add_argument("--trials", action="store_true", help="One row per classifier task, excluding rehearsal P00.")
     parser.add_argument("--output", type=Path, help="CSV file to write. Defaults to standard output.")
     args = parser.parse_args()
-    summaries = [summarize(rows) for rows in map(read, sorted(args.logs.glob("*.jsonl"))) if rows]
+    summaries = (list(trial_rows(args.logs)) if args.trials else
+                 [summarize(rows) for rows in map(read, sorted(args.logs.glob("*.jsonl"))) if rows])
     if not summaries:
         parser.error(f"No session logs in {args.logs}.")
     output = args.output.open("w", newline="", encoding="utf-8") if args.output else sys.stdout
     try:
-        writer = csv.DictWriter(output, fieldnames=FIELDS)
+        writer = csv.DictWriter(output, fieldnames=list(summaries[0]) if args.trials else FIELDS)
         writer.writeheader()
         writer.writerows(summaries)
     finally:

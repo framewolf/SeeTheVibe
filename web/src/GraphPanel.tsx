@@ -35,6 +35,7 @@ const CARD_HANDLES: NonNullable<FlowNode['handles']> = [
 ]
 
 type Props = {
+  staticOnly?: boolean
   context: AgentContext; onContext: () => void; graph: Graph | null; location: GraphLocation; selected: Item | null; attached: string[];
   onLocation: (location: GraphLocation) => void; onSelect: (item: Item) => void;
   onClearSelection: () => void; onAttach: (item: Item) => void; onOpen: (ref: Reference) => void;
@@ -93,7 +94,7 @@ function graphItemId(target: EventTarget) {
   return (target as Element).closest<HTMLElement>('.react-flow__node, .react-flow__edge')?.dataset.id
 }
 
-export function GraphPanel({ context, onContext, graph, location, selected, attached, onLocation, onSelect, onClearSelection, onAttach, onToggleAttachment, onOpen, loading, error, expanded, canExpand, resizing, onExpand, overlay, canReplay, runMode, runAvailable, onRunMode, onNextCall, children }: Props) {
+export function GraphPanel({ staticOnly, context, onContext, graph, location, selected, attached, onLocation, onSelect, onClearSelection, onAttach, onToggleAttachment, onOpen, loading, error, expanded, canExpand, resizing, onExpand, overlay, canReplay, runMode, runAvailable, onRunMode, onNextCall, children }: Props) {
   const [filter, setFilter] = useState('')
   const [showList, setShowList] = useState(false)
   const [expandedRefs, setExpandedRefs] = useState(false)
@@ -261,7 +262,7 @@ export function GraphPanel({ context, onContext, graph, location, selected, atta
       context.inspectFile(item)
       return
     }
-    if (!toggle) onSelect(item)
+    if (!toggle || staticOnly) onSelect(item)
     else if (!(item.kind === 'edge' && item.runtime)) onToggleAttachment(item, location)
   }
   const selectId = (id: string, toggle = false) => {
@@ -276,16 +277,20 @@ export function GraphPanel({ context, onContext, graph, location, selected, atta
         {selected.detail && <p className="inspector-detail">{observed ? `Found only by running · used ${selected.count} ${selected.count === 1 ? 'time' : 'times'}`
           : selected.kind === 'edge' ? `${selected.title} · ${selected.count} indexed ${selected.count === 1 ? 'link' : 'links'}` : selected.detail}</p>}
         <div className="inspector-actions">
-          {!observed && <button className="button attach-button" disabled={attachedIds.has(selected.id)} onClick={() => onAttach(selected)}><Paperclip size={14} />{attachedIds.has(selected.id) ? 'Attached' : 'Attach to chat'}</button>}
+          {!staticOnly && !observed && <button className="button attach-button" disabled={attachedIds.has(selected.id)} onClick={() => onAttach(selected)}><Paperclip size={14} />{attachedIds.has(selected.id) ? 'Attached' : 'Attach to chat'}</button>}
+          {staticOnly && selected.kind === 'symbol' && selected.refs.map(ref => <code key={ref.path}>{ref.path} · {ref.start}–{ref.end}행</code>)}
           {!!overlay?.nodes.get(selected.id)?.total && <button className="button subtle" onClick={() => onNextCall(selected.id)}><StepForward size={14} /> Next step here</button>}
           {selected.kind === 'file' && selected.file && <button className="button subtle" onClick={() => onLocation({ scope: location.scope, level: 'symbols', file: selected.file })}><Braces size={14} /> View symbols</button>}
           {canFocusSelection && <button className="button subtle" onClick={() => setFocusChoice(selected.id)}><Focus size={14} /> Focus links</button>}
           {selected.kind === 'edge' && selected.refs.length > 0 && <button className="button subtle" aria-expanded={expandedRefs} onClick={() => setExpandedRefs(!expandedRefs)}><ChevronDown size={14} /> Source evidence</button>}
         </div>
-        {expandedRefs && <div className="evidence"><p>{selected.detail}</p>{selected.refs.map(ref => <button key={`${ref.path}:${ref.start}:${ref.end}`} onClick={() => onOpen(ref)}><FileCode2 size={14} />{ref.name || basename(ref.path)}<small>{basename(ref.path)}:{ref.start}</small><ArrowDownRight size={13} /></button>)}</div>}
+        {expandedRefs && <div className="evidence"><p>{selected.detail}</p>{selected.refs.map((ref, i) => staticOnly
+          ? <div key={i}><code>{ref.path}:{ref.start}</code> · {ref.name}</div>
+          : <button key={i} onClick={() => onOpen(ref)}><FileCode2 size={14} />{ref.name || basename(ref.path)}<small>{basename(ref.path)}:{ref.start}</small><ArrowDownRight size={13} /></button>)}</div>}
       </> : <>
         <div className="inspector-head"><span className="inspector-icon"><GitFork size={17} /></span><div><div className="eyebrow">{location.scope === 'root' ? 'CodeBoarding map' : 'Current scope'}</div><h2>{location.scope === 'root' ? 'Repository overview' : graph?.breadcrumbs.at(-1)?.title || 'Structure'}</h2></div></div>
-        <p className="inspector-detail">{graph?.detail || 'Select a node or relationship to inspect its source and attach it to the agent.'}</p>
+        <p className="inspector-detail">{graph?.detail || (staticOnly ? '노드나 연결선을 선택해 코드 구조를 살펴보세요.' :
+          'Select a node or relationship to inspect its source and attach it to the agent.')}</p>
       </>}
     </div>
 
@@ -293,10 +298,10 @@ export function GraphPanel({ context, onContext, graph, location, selected, atta
     <div className="panel-heading">
       <span className="heading-icon"><Network size={17} /></span><h1>Architecture</h1>
       <span className="panel-spacer" />
-      <button className="button context-toggle" aria-label="Agent Context" aria-pressed={context.enabled}
+      {!staticOnly && <button className="button context-toggle" aria-label="Agent Context" aria-pressed={context.enabled}
         title={context.enabled ? '첨부 범위 닫기' : '질문에 첨부할 코드와 추천 코드 보기'} onClick={context.enabled ? context.close : onContext}>
         <ScanEye size={15} /><span>Agent Context</span>
-      </button>
+      </button>}
       {canReplay && <button className={`button run-toggle ${runMode ? 'is-on' : ''}`} aria-pressed={runMode}
         title={runMode ? 'Close the replay' : runAvailable ? 'Watch the recorded run on the map' : 'Run the program and watch it on the map'} onClick={() => onRunMode(!runMode)}>
         <Play size={13} />Replay

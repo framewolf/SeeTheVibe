@@ -24,8 +24,8 @@ CLASSIFIERS = ("tabular-classifier", "digits-classifier")
 class ClassifierExample:
     """Only the bundled workspaces and their two fixed commands are selectable from the browser."""
 
-    def __init__(self, name, args):
-        root = APP_DIR / "examples" / name
+    def __init__(self, name, args, *, root=None):
+        root = root or APP_DIR / "examples" / name
         self.workspace = Workspace(root, root / ".codeboarding" / "analysis.json")
         self.task = (root / "TASK.md").read_text(encoding="utf-8").split("\n---\n")[-1].strip()
         self.runs = {}
@@ -55,13 +55,14 @@ class ClassifierExample:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, workspace, agent, runtime, study=None, examples=None):
+    def __init__(self, port, workspace, agent, runtime, study=None, examples=None, *, trial=None):
         super().__init__(("127.0.0.1", port), Handler)
         self.workspace = workspace
         self.agent = agent
         self.runtime = runtime
         self.study = study
         self.examples = examples
+        self.trial = trial
         self.token = secrets.token_urlsafe(32)
         self.hosts = {f"{host}:{self.server_port}" for host in ("127.0.0.1", "localhost")}
 
@@ -105,9 +106,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def api(self, method, route, query):
         workspace, agent, runtime = self.server.workspace, self.server.agent, self.server.runtime
+        trial = self.server.trial
+        if trial:
+            if method == "POST" and route == "/api/trial":
+                return trial.advance(self.read_json())
+            if method == "POST" and route == "/api/log":
+                return self.server.study.append(self.read_json())
+            if trial.state["phase"] != "task":
+                if method == "GET" and route == "/api/workspace":
+                    return dict(name=trial.name, trial=trial.public(), replay=False)
+                raise RequestError("과제 진행 중에만 사용할 수 있어요.", 403)
+            if trial.baseline and (method != "GET" or route not in ("/api/workspace", "/api/graph")):
+                raise RequestError("이 과제에서는 정적 지도만 사용할 수 있어요.", 403)
         example = None
         if self.server.examples:
-            name = self.headers.get("X-SeeTheVibe-Example", CLASSIFIERS[0])
+            name = trial.name if trial else self.headers.get("X-SeeTheVibe-Example", CLASSIFIERS[0])
             example = self.server.examples.get(name)
             if not example:
                 raise RequestError("등록되지 않은 예제입니다.", 404)
@@ -125,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
                 analysis = workspace.analysis
                 if route == "/api/workspace":
                     return dict(name=workspace.root.name, analysis=str(workspace.analysis_path),
+                                trial=trial.public() if trial else None,
                                 examples=list(self.server.examples or {}), task=example.task if example else None,
                                 description=analysis.description, initial=analysis.initial,
                                 fileCount=len(analysis.files), generatedAt=analysis.generated_at,

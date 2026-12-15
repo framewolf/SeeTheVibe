@@ -1,4 +1,5 @@
 __pycache__/
+/.venv/
 /demo-repo/
 web/node_modules/
 web/dist/
@@ -8,3 +9,5 @@ web/test-results/
 web/demo-results/
 study-logs/
 study-summary.csv
+/study-data/
+/study-forms.json

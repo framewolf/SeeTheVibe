@@ -16,7 +16,14 @@ export type GraphLocation = { scope: string; level: Level; file?: string }
 export type Graph = GraphLocation & {
   nodes: NodeItem[]; edges: EdgeItem[]; breadcrumbs: { id: string; title: string }[]; detail: string; childCount: number;
 }
+export type Trial = {
+  code: string; participant: string; task: 'A' | 'B'; condition: 'baseline' | 'ours'
+  phase: 'before' | 'task' | 'after' | 'done'; link?: string; folder?: string
+  questions: { title: string; understanding: string; tracing: string; interface: string; obstacle: string;
+    hint: string; ratings: string[]; notTried: string }
+}
 export type WorkspaceInfo = {
+  trial?: Trial
   name: string; description: string; analysis: string; generatedAt: string;
   examples: string[]; task?: string; initial: Reference | null;
   fileCount: number; mode: 'demo' | 'openai'; model: string; replay: boolean; studyLog?: boolean; studyMessages?: boolean;

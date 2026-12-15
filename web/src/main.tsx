@@ -12,6 +12,7 @@ import { GraphPanel } from './GraphPanel'
 import { PaneDivider } from './PaneDivider'
 import { QuickStart, hasSeenOnboarding, rememberOnboarding } from './QuickStart'
 import { startStudy, track } from './log'
+import { StudyBar, Survey } from './StudyPanel'
 import { indexRun, overlayAt } from './runOverlay'
 import { RunPanel } from './RunPanel'
 import { StepGuide } from './StepGuide'
@@ -34,8 +35,9 @@ function watchLayout(update: () => void) {
   return () => singlePane.removeEventListener('change', update)
 }
 
-function App() {
-  const [info, setInfo] = useState<WorkspaceInfo | null>(null)
+function App({ workspace }: { workspace: WorkspaceInfo }) {
+  const [info, setInfo] = useState(workspace)
+  const baseline = info.trial?.condition === 'baseline'
   const [graph, setGraph] = useState<Graph | null>(null)
   const [location, setLocation] = useState(OVERVIEW)
   const [selected, setSelected] = useState<{ item: Item; location: GraphLocation } | null>(null)
@@ -58,8 +60,8 @@ function App() {
   const [applying, setApplying] = useState(false)
   const [changes, setChanges] = useState<Record<string, 'applied' | 'dismissed'>>({})
   const [help, setHelp] = useState(false)
-  const [quickStart, setQuickStart] = useState(() => !hasSeenOnboarding('guide'))
-  const [attachmentTip, setAttachmentTip] = useState(() => !hasSeenOnboarding('shortcut'))
+  const [quickStart, setQuickStart] = useState(() => !workspace.trial && !hasSeenOnboarding('guide'))
+  const [attachmentTip, setAttachmentTip] = useState(() => !!workspace.trial || !hasSeenOnboarding('shortcut'))
   const [notice, setNotice] = useState('')
   const [mobilePanel, setMobilePanel] = useState('map')
   const inlineGuide = useSyncExternalStore(watchLayout, () => singlePane.matches)
@@ -108,16 +110,6 @@ function App() {
       if (request === fileRequest.current) setSourceState({ loading: false, error: errorMessage(error) })
     }
   }
-
-  useEffect(() => {
-    let current = true
-    api<WorkspaceInfo>('workspace').then(workspace => {
-      if (!current) return
-      setInfo(workspace)
-      if (workspace.studyLog) startStudy(workspace.replay)
-    }).catch(error => { if (current) setNotice(errorMessage(error)) })
-    return () => { current = false }
-  }, [])
 
   useEffect(() => {
     let current = true
@@ -264,7 +256,7 @@ function App() {
     if (item.kind === 'component' && item.scope) track('navigate', { scope: item.scope, level: 'files' })
     if (item.kind === 'component' && item.scope) {
       setLocation({ scope: item.scope, level: 'files' })
-    } else if ((item.kind === 'file' || item.kind === 'symbol') && item.file) {
+    } else if (!baseline && (item.kind === 'file' || item.kind === 'symbol') && item.file) {
       const ref = item.kind === 'symbol' ? item.refs[0] : { path: item.file, start: 1, end: 1, name: item.title }
       if (ref) void openFile(ref)
     }
@@ -288,7 +280,7 @@ function App() {
 
   const dismissAttachmentTip = () => {
     setAttachmentTip(false)
-    rememberOnboarding('shortcut')
+    if (!info.trial) rememberOnboarding('shortcut')
   }
 
   const toggleAttachment = (item: Item, origin: GraphLocation) => {
@@ -470,11 +462,12 @@ function App() {
     requestAnimationFrame(() => document.querySelector<HTMLElement>('#workspace-map .react-flow__node')?.focus({ preventScroll: true }))
   }
 
-  return <div className="application">
+  return <div className={`application${baseline ? ' static-study' : ''}${info.trial ? ' trial-app' : ''}`}>
     <header className="app-header">
-      <div className="identity"><span className="brand-mark"><Blocks size={20} strokeWidth={2.1} /></span><span>SeeTheVibe</span></div>
+      <div className="identity"><span className="brand-mark"><Blocks size={20} strokeWidth={2.1} /></span><span>{baseline ? '코드 지도' : 'SeeTheVibe'}</span></div>
       <ChevronRight size={14} className="header-divider" />
-      {example && info ? <ExamplePicker info={info} disabled={runState.recording || saving || applying || pending}
+      {info.trial ? <StudyBar info={info} trial={info.trial} dirty={dirty} busy={runState.recording || saving || applying || pending} /> :
+        example ? <ExamplePicker info={info} disabled={runState.recording || saving || applying || pending}
         onStart={() => {
           if (!info.initial) return
           setRunMode(false)
@@ -482,18 +475,18 @@ function App() {
           void openFile(info.initial)
         }} /> :
         <div className="workspace-name" title={info?.analysis}><FolderCode size={16} />{info?.name || 'Workspace'}</div>}
-      <div className="header-actions">
+      {!baseline && <div className="header-actions">
         <button className="icon-button" aria-label="Reload CodeBoarding map" title="Reload CodeBoarding map" onClick={() => void reload()} disabled={reloading || pending || applying}><RefreshCw size={16} className={reloading ? 'spinning' : ''} /></button>
         <button className="icon-button" aria-label="Workspace help" title="Workspace help" onClick={() => { track('help'); setHelp(true) }}><CircleHelp size={17} /></button>
-      </div>
+      </div>}
     </header>
-    <nav className="mobile-nav" aria-label="Workspace panes">
+    {!baseline && <nav className="mobile-nav" aria-label="Workspace panes">
       {([['map', 'Architecture'], ['source', 'Source'], ['chat', 'Assistant']] as const)
         .filter(([tab]) => tab !== 'source' || hasSource)
         .map(([tab, label]) => <button key={tab} aria-pressed={mobilePanel === tab} onClick={() => { if (tab === 'source') context.close(); setMobilePanel(tab) }}>{label}</button>)}
-    </nav>
+    </nav>}
     <main className="workbench" data-mobile={mobilePanel} data-layout={layout} data-resizing={resizing || undefined} style={paneStyles}>
-      <GraphPanel context={context} onContext={openContext} graph={graph} location={graphLocation}
+      <GraphPanel staticOnly={baseline} context={context} onContext={openContext} graph={graph} location={graphLocation}
         selected={selected && (selected.location === CONTEXT_FILES) === context.enabled ? selected.item : null} attached={annotations.map(entry => entry.item.id)}
         onLocation={navigate} onSelect={select} onClearSelection={() => setSelected(null)} onAttach={item => attach(item, selected?.location)}
         onToggleAttachment={toggleAttachment} onOpen={ref => void openFile(ref)} expanded={mapExpanded} onExpand={setMapExpanded}
@@ -512,7 +505,7 @@ function App() {
         <SourcePanel active={active} docs={docs} tabs={tabs} jump={jump} saving={saving} marks={runMarks} {...sourceState}
           onOpen={ref => void openFile(ref)} onClose={closeFile} onSave={() => void save()} onChange={updateDraft} onAttach={attachFile} onReload={reloadFile} />
       </Suspense>}
-      <PaneDivider key={layout} left={layout === 'editor' ? 'source' : 'map'} right="chat"
+      {!baseline && <><PaneDivider key={layout} left={layout === 'editor' ? 'source' : 'map'} right="chat"
         label={layout === 'editor' ? 'Resize Source and Assistant' : 'Resize Architecture and Assistant'}
         onResize={resizePanes} onResizing={setResizing} />
       {!inlineGuide && guide}
@@ -522,7 +515,7 @@ function App() {
         onNote={(id, note) => setAnnotations(previous => previous.map(entry => entry.item.id === id ? { ...entry, note } : entry))}
         onReveal={reveal}
         onSend={message => { void runTurn({ id: crypto.randomUUID(), message, attachments: annotations, contextVersion: context.preview?.version }) }} onRetry={turn => void runTurn(turn, true)}
-        onPreview={value => { track('preview', { path: value.path }); setProposal(value); setProposalError('') }} onReset={() => setTurns([])} />
+        onPreview={value => { track('preview', { path: value.path }); setProposal(value); setProposalError('') }} onReset={() => setTurns([])} /></>}
     </main>
     <footer className="app-footer"><div><GitFork size={13} /> CodeBoarding {info && <><span className="status-separator">·</span>{info.fileCount} indexed files</>}</div><div>{date && <span className="analysis-date">Analyzed {date}<span className="status-separator">·</span></span>}<span><span className="online-dot" /> Local workspace</span></div></footer>
     {notice && <div className="toast" role="status"><span>{notice}</span><button className="icon-button" onClick={() => setNotice('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
@@ -552,4 +545,13 @@ function App() {
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+const root = createRoot(document.getElementById('root')!)
+api<WorkspaceInfo>('workspace').then(workspace => {
+  if (workspace.trial) document.title = workspace.trial.code + ' · 코드 탐색 연구'
+  if (workspace.trial && workspace.trial.phase !== 'task') {
+    root.render(<Survey trial={workspace.trial} />)
+    return
+  }
+  if (workspace.studyLog) startStudy(workspace.replay, workspace.trial)
+  root.render(<App workspace={workspace} />)
+}).catch(error => root.render(<p role="alert">{errorMessage(error)}</p>))
