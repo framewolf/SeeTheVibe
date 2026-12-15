@@ -4,8 +4,9 @@ import { Background, BaseEdge, ControlButton, Controls, getViewportForBounds, Ha
 import type { CoordinateExtent, Edge, EdgeProps, Node, NodeProps, OnMove, ReactFlowInstance } from '@xyflow/react'
 import {
   Activity, ArrowDown, ArrowDownRight, ArrowLeft, ArrowRight, Braces, Check, ChevronDown, ChevronRight, FileCode2, Focus, FolderTree, GitFork,
-  Layers3, Link2, List, Maximize2, Minimize2, Network, Paperclip, Play, Scan, Search, StepForward, X,
+  Layers3, Link2, List, Maximize2, Minimize2, Network, Paperclip, Play, Scan, ScanEye, Search, CircleCheck, CirclePlus, Minus, StepForward, X,
 } from 'lucide-react'
+import type { AgentContext, FileContext } from './agentContext'
 import type { Graph, GraphLocation, Item, NodeItem, Reference } from './types'
 import { basename, itemTitle } from './types'
 import { dependencyFocus, layoutDiagram, NODE_HEIGHT, NODE_WIDTH } from './graphLayout'
@@ -24,7 +25,7 @@ const ATTACHED_LABEL = 'Attached to chat'
 const RUN_COLOR = '#c2410c'
 const RUN_LABELS = { current: 'Running now', stack: 'Waiting', done: 'Has run', idle: 'Has not run yet' }
 const NOT_RUN: NodeRun = { state: 'idle', calls: 0, total: 0 }
-type FlowNode = Node<{ item: NodeItem; color: string; anchor: boolean; related: boolean; attached: boolean; run?: NodeRun }, 'architecture'>
+type FlowNode = Node<{ item: NodeItem; color: string; anchor: boolean; related: boolean; attached: boolean; run?: NodeRun; context?: FileContext }, 'architecture'>
 type FlowEdge = Edge<{ route: Route; attached: boolean }, 'routed'>
 // The edge renderer uses absolute Dagre routes. React Flow needs the fixed card dimensions and ports up front.
 const CARD_SIZE = { width: NODE_WIDTH, height: NODE_HEIGHT }
@@ -34,7 +35,7 @@ const CARD_HANDLES: NonNullable<FlowNode['handles']> = [
 ]
 
 type Props = {
-  graph: Graph | null; location: GraphLocation; selected: Item | null; attached: string[];
+  context: AgentContext; onContext: () => void; graph: Graph | null; location: GraphLocation; selected: Item | null; attached: string[];
   onLocation: (location: GraphLocation) => void; onSelect: (item: Item) => void;
   onClearSelection: () => void; onAttach: (item: Item) => void; onOpen: (ref: Reference) => void;
   onToggleAttachment: (item: Item, origin: GraphLocation) => void;
@@ -54,17 +55,18 @@ function AttachmentBadge() {
 }
 
 function ArchitectureNode({ data, selected }: NodeProps<FlowNode>) {
-  const { item, color, anchor, related, attached, run } = data
-  const status = [item.title, run && (run.total ? `${RUN_LABELS[run.state]} · ran ${run.calls} of ${run.total} times` : 'Does not run'), attached && ATTACHED_LABEL]
+  const { item, color, anchor, related, attached, run, context } = data
+  const status = [item.title, context?.label, run && (run.total ? `${RUN_LABELS[run.state]} · ran ${run.calls} of ${run.total} times` : 'Does not run'), attached && ATTACHED_LABEL]
   const subtitle = item.kind === 'component' ? `${item.fileCount} ${item.fileCount === 1 ? 'file' : 'files'}`
     : item.kind === 'file' ? `${item.symbolCount} ${item.symbolCount === 1 ? 'symbol' : 'symbols'}`
     : `${item.symbolType} · ${basename(item.file || '')}`
-  return <div className={`architecture-node ${color} ${selected ? 'chosen' : ''} ${anchor ? 'anchor' : ''} ${related ? 'related' : ''} ${attached ? 'node-attached' : ''} ${run ? `run-${run.state}` : ''}`} title={status.filter(Boolean).join(' · ')}>
+  return <div className={`architecture-node ${context ? 'scope-' + context.state : ''} ${color} ${selected ? 'chosen' : ''} ${anchor ? 'anchor' : ''} ${related ? 'related' : ''} ${attached ? 'node-attached' : ''} ${run ? `run-${run.state}` : ''}`} title={status.filter(Boolean).join(' · ')}>
     <Handle type="target" position={Position.Top} isConnectable={false} />
     <span className="node-icon"><ItemIcon kind={item.kind} size={17} /></span>
-    <span className="node-copy"><strong>{item.title}</strong><small>{subtitle}</small></span>
+    <span className="node-copy"><strong>{item.title}</strong><small>{context?.label || subtitle}</small></span>
     {!!run?.total && <span className="run-badge" aria-hidden="true">{run.calls}<small>/{run.total}</small></span>}
-    {attached ? <AttachmentBadge /> : !run && <ChevronRight className="node-arrow" size={14} />}
+    {context ? <span className="scope-icon">{context.state === 'included' ? <CircleCheck size={17} /> : context.state === 'suggested' ? <CirclePlus size={17} /> : <Minus size={15} />}</span>
+      : attached ? <AttachmentBadge /> : !run && <ChevronRight className="node-arrow" size={14} />}
     <Handle type="source" position={Position.Bottom} isConnectable={false} />
   </div>
 }
@@ -91,7 +93,7 @@ function graphItemId(target: EventTarget) {
   return (target as Element).closest<HTMLElement>('.react-flow__node, .react-flow__edge')?.dataset.id
 }
 
-export function GraphPanel({ graph, location, selected, attached, onLocation, onSelect, onClearSelection, onAttach, onToggleAttachment, onOpen, loading, error, expanded, canExpand, resizing, onExpand, overlay, canReplay, runMode, runAvailable, onRunMode, onNextCall, children }: Props) {
+export function GraphPanel({ context, onContext, graph, location, selected, attached, onLocation, onSelect, onClearSelection, onAttach, onToggleAttachment, onOpen, loading, error, expanded, canExpand, resizing, onExpand, overlay, canReplay, runMode, runAvailable, onRunMode, onNextCall, children }: Props) {
   const [filter, setFilter] = useState('')
   const [showList, setShowList] = useState(false)
   const [expandedRefs, setExpandedRefs] = useState(false)
@@ -123,17 +125,23 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
     setFocusChoice(undefined)
     setHovered(null)
     setExpandedRefs(false)
-  }, [location.scope, location.level, location.file])
+  }, [location.scope, location.level, location.file, context.enabled])
   useEffect(() => setExpandedRefs(false), [selected?.id])
 
   const query = filter.trim().toLowerCase()
   const filtered = useMemo(() => (graph?.nodes || []).filter(node =>
     [node.title, node.file, node.detail].some(value => value?.toLowerCase().includes(query))), [graph, query])
+  const scopeFor = (item: NodeItem) => context.enabled && item.file
+    ? context.files.map.get(item.file) || { state: 'excluded' as const, label: context.sent ? '미전송' : '미첨부' } : undefined
   const focus = useMemo(() => {
     if (!graph || showList || query || focusChoice === null || (focusChoice === undefined && graph.nodes.length < 12)) return null
+    if (context.enabled && context.files.map.size) {
+      const ids = new Set(graph.nodes.filter(node => node.file && context.files.map.has(node.file)).map(node => node.id))
+      return { ids, center: null }
+    }
     const neighborhood = dependencyFocus(graph.nodes, graph.edges, focusChoice)
     return neighborhood.ids.size > 1 || focusChoice ? neighborhood : null
-  }, [graph, showList, query, focusChoice])
+  }, [graph, showList, query, focusChoice, context.enabled, context.files])
   const visible = useMemo(() => focus ? filtered.filter(node => focus.ids.has(node.id)) : filtered, [filtered, focus])
   const runtimeEdges = overlay?.extra
   const links = useMemo(() => {
@@ -200,11 +208,11 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
   const activeEdge = selected?.kind === 'edge' && selected.id
   const highlighted = links.find(edge => edge.id === (hovered || activeEdge))
   const nodes: FlowNode[] = layout ? visible.map(item => ({
-    id: item.id, type: 'architecture', data: { item, color: colors.get(item.id) || COLORS[0], anchor: focus?.center === item.id,
+    id: item.id, type: 'architecture', data: { item, context: scopeFor(item), color: colors.get(item.id) || COLORS[0], anchor: focus?.center === item.id,
       related: highlighted?.source === item.id || highlighted?.target === item.id, attached: attachedIds.has(item.id),
       run: overlay ? overlay.nodes.get(item.id) || NOT_RUN : undefined },
     ...CARD_SIZE, measured: CARD_SIZE, handles: CARD_HANDLES, position: layout.positions.get(item.id)!, selected: selected?.id === item.id,
-    ariaLabel: item.title, domAttributes: { 'aria-description': [overlay && RUN_LABELS[(overlay.nodes.get(item.id) || NOT_RUN).state],
+    ariaLabel: item.title, domAttributes: { 'aria-description': [scopeFor(item)?.label, overlay && RUN_LABELS[(overlay.nodes.get(item.id) || NOT_RUN).state],
       attachedIds.has(item.id) && ATTACHED_LABEL].filter(Boolean).join(' · ') || undefined },
     draggable: false, selectable: true,
   })) : []
@@ -215,7 +223,11 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
     const related = emphasized || selected?.id === item.source || selected?.id === item.target
     const run = overlay?.edges.get(item.id)
     const ran = !!run && run.state !== 'idle'
-    const color = isAttached || emphasized ? '#6744cb' : ran ? RUN_COLOR : related ? '#9674d6' : '#9196af'
+    const endpoints = [item.source, item.target].map(id => context.files.map.get(id.slice('file:root:'.length))?.state)
+    const included = context.enabled && endpoints.every(state => state === 'included')
+    const suggested = context.enabled && endpoints.includes('suggested') && endpoints.includes('included')
+    const color = emphasized ? '#6744cb' : included ? '#1c9373' : suggested ? '#cc8a2f' : context.enabled ? '#c8c5d7'
+      : isAttached ? '#6744cb' : ran ? RUN_COLOR : related ? '#9674d6' : '#9196af'
     const title = item.title.length > 52 ? `${item.title.slice(0, 49)}…` : item.title
     return { id: item.id, source: item.source, target: item.target, selected: active,
       type: 'routed', data: { route: layout.routes.get(item.id)!, attached: isAttached },
@@ -225,8 +237,8 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
       domAttributes: { 'aria-description': [run && `used ${run.calls} of ${run.total} times`, isAttached && ATTACHED_LABEL].filter(Boolean).join(' · ') || undefined },
       label: emphasized ? run ? `${title} · ${run.calls} of ${run.total} times` : title : undefined,
       labelStyle: { fill: emphasized || !ran ? '#563598' : '#8a3a0b', fontSize: 11, fontWeight: 650 }, labelBgStyle: { fill: '#fff', stroke: '#e6ddef' },
-      style: { stroke: color, strokeWidth: isAttached ? 3.3 : emphasized ? 2.6 : run?.state === 'current' ? 3 : ran ? 2.1 : 1.55,
-        strokeDasharray: item.runtime ? '6 4' : undefined,
+      style: { stroke: color, strokeWidth: included || suggested ? 2.6 : isAttached ? 3.3 : emphasized ? 2.6 : run?.state === 'current' ? 3 : ran ? 2.1 : 1.55,
+        strokeDasharray: item.runtime || suggested ? '6 4' : undefined,
         opacity: (highlighted || (overlay && !ran)) && !isAttached && !emphasized ? .34 : 1 },
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 13, height: 13 },
     }
@@ -245,6 +257,10 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
   const chooseLevel = (level: GraphLocation['level']) => onLocation({ scope: location.scope, level, file: level === 'symbols' ? file : undefined })
   const observed = selected?.kind === 'edge' && !!selected.runtime
   const activateItem = (item: Item, toggle: boolean) => {
+    if (!toggle && context.enabled && item.kind === 'file' && item.file && context.files.map.has(item.file)) {
+      context.inspectFile(item)
+      return
+    }
     if (!toggle) onSelect(item)
     else if (!(item.kind === 'edge' && item.runtime)) onToggleAttachment(item, location)
   }
@@ -273,10 +289,14 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
       </>}
     </div>
 
-  return <section id="workspace-map" className={`panel map-panel ${runMode ? 'replaying' : ''}`} aria-label="Architecture map">
+  return <section id="workspace-map" className={`panel map-panel ${context.enabled ? 'context-mode' : ''} ${runMode ? 'replaying' : ''}`} aria-label="Architecture map">
     <div className="panel-heading">
       <span className="heading-icon"><Network size={17} /></span><h1>Architecture</h1>
       <span className="panel-spacer" />
+      <button className="button context-toggle" aria-label="Agent Context" aria-pressed={context.enabled}
+        title={context.enabled ? '첨부 범위 닫기' : '질문에 첨부할 코드와 추천 코드 보기'} onClick={context.enabled ? context.close : onContext}>
+        <ScanEye size={15} /><span>Agent Context</span>
+      </button>
       {canReplay && <button className={`button run-toggle ${runMode ? 'is-on' : ''}`} aria-pressed={runMode}
         title={runMode ? 'Close the replay' : runAvailable ? 'Watch the recorded run on the map' : 'Run the program and watch it on the map'} onClick={() => onRunMode(!runMode)}>
         <Play size={13} />Replay
@@ -286,7 +306,7 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
       </button>}
       <button className={`icon-button ${showList ? 'is-active' : ''}`} aria-label="Toggle graph list" aria-pressed={showList} title="Switch between graph and list" onClick={() => setShowList(!showList)}><List size={17} /></button>
     </div>
-    <nav className="graph-nav" aria-label="Graph navigation">
+    {!context.enabled && <nav className="graph-nav" aria-label="Graph navigation">
       {atOverview ? <span className="overview-current" aria-current="location">Overview</span>
         : <button className="overview-button" onClick={() => onLocation({ scope: 'root', level: 'components' })}>
           <ArrowLeft size={17} /> Back to overview
@@ -298,13 +318,16 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
             : <button title={crumb.title} onClick={() => onLocation({ scope: crumb.id, level: 'components' })}>{crumb.title}</button>}
         </span>)}
       </div>}
-    </nav>
+    </nav>}
     <div className="graph-toolbar">
+      {context.enabled ? <div className="scope-caption">{context.sent ? '방금 보낸 코드' : '전송 전 미리보기'}
+        <span>{context.files.groups.size} / {graph?.nodes.length || 0}개 파일</span>
+        {context.sent && <button className="text-button" onClick={onContext}>첨부 편집</button>}</div> :
       <div className="segmented" aria-label="Graph level">
         <button disabled={!!graph && graph.childCount === 0} aria-pressed={location.level === 'components'} onClick={() => chooseLevel('components')}>Components</button>
         <button aria-pressed={location.level === 'files'} onClick={() => chooseLevel('files')}>Files</button>
         <button disabled={!file} aria-pressed={location.level === 'symbols'} onClick={() => chooseLevel('symbols')}>Symbols</button>
-      </div>
+      </div>}
       <label className="graph-search" title="Filter graph nodes"><Search size={14} /><input aria-label="Filter graph nodes" placeholder="Filter…" value={filter} onChange={event => setFilter(event.target.value)} />{filter && <button className="clear-filter" onClick={() => setFilter('')} aria-label="Clear graph filter"><X size={13} /></button>}</label>
     </div>
     <div className="diagram" ref={diagram} onClickCapture={event => {
@@ -325,7 +348,7 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
     }}>
       {!loading && !error && <div className="diagram-bar">
         <div className="diagram-key"><span className="key-dot" />{focusedSubset ? `${visible.length} of ${filtered.length}` : filtered.length} {location.level}<span>·</span>{links.length} links</div>
-        {!showList && !query && focusTitle && <button className="diagram-focus" onClick={() => setFocusChoice(null)} title={`Showing connections to ${focusTitle}`}><Focus size={13} /><span>{focusTitle}</span><span className="show-all">Show all</span></button>}
+        {!showList && !query && (focusTitle || (context.enabled && focusedSubset)) && <button className="diagram-focus" onClick={() => setFocusChoice(null)} title={`Showing connections to ${focusTitle}`}><Focus size={13} /><span>{focusTitle || '관련 파일'}</span><span className="show-all">Show all</span></button>}
         {!showList && !query && focusChoice === null && !!graph && graph.nodes.length >= 12 && <button className="diagram-focus" onClick={() => setFocusChoice(undefined)}><Focus size={13} /><span>Focus dependencies</span></button>}
       </div>}
       {loading ? <div className="diagram-empty" role="status">Loading map…</div>
@@ -337,7 +360,8 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
             return <button key={item.id} className={`${item.id === selected?.id ? 'list-selected' : ''} ${isAttached ? 'list-attached' : ''}`}
               aria-description={isAttached ? ATTACHED_LABEL : undefined} onClick={event => activateItem(item, event.shiftKey)}>
               <ItemIcon kind={item.kind} /><span>{itemTitle(item)}{item.kind === 'edge' && <small>{item.title}</small>}</span>
-              {isAttached ? <AttachmentBadge /> : <ChevronRight size={14} />}
+              {context.enabled && item.kind !== 'edge' ? <small className={`scope-${scopeFor(item)?.state}`}>{scopeFor(item)?.label}</small>
+                : isAttached ? <AttachmentBadge /> : <ChevronRight size={14} />}
             </button>
           })}
         </div> : layout && fitViewport && <ReactFlow key={viewKey} aria-label="Interactive code diagram"
@@ -375,7 +399,13 @@ export function GraphPanel({ graph, location, selected, attached, onLocation, on
       <li><span className="run-badge">2<small>/5</small></span>Ran 2 of 5 times</li>
       {!!overlay.extra.length && <li><span className="legend-dash" />Link seen only when running</li>}
     </ul>}
-    {!runMode && inspector}
+    {context.enabled && <div className="scope-legend">
+      <span className="scope-included"><CircleCheck size={15} />{context.sent ? '전송한 코드' : '첨부한 코드'}</span>
+      {!context.sent && <span className="scope-suggested"><CirclePlus size={15} />첨부 추천</span>}
+      <span className="scope-excluded"><Minus size={15} />{context.sent ? '미전송' : '미첨부'}</span>
+      <p>{context.sent ? '파일을 눌러 전송한 코드의 범위를 확인하세요.' : '추천 코드는 미리 보고 직접 추가하세요. 첨부한 줄만 함께 보내요.'}</p>
+    </div>}
+    {!runMode && (!context.enabled || selected) && inspector}
     {children}
   </section>
 }

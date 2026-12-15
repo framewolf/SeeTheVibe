@@ -377,6 +377,7 @@ class Recorder:
         self.dropped = self.output_size = 0
         self.line_budget = MAX_LINE_STEPS
         self.statements = {}
+        self.descriptions = {}
         self.sources = {}
 
     def source(self, filename):
@@ -397,9 +398,19 @@ class Recorder:
             starts = {}
             try:
                 tree = ast.parse("".join(linecache.getlines(filename)))
-                spans = sorted(((node.lineno, node.end_lineno) for node in ast.walk(tree) if isinstance(node, ast.stmt)),
-                               key=lambda span: span[0] - span[1])
-                for start, end in spans:
+                spans = []
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.stmt):
+                        spans.append((node.lineno, node.end_lineno))
+                    if not isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    doc = ast.get_docstring(node)
+                    if doc:
+                        # co_firstlineno includes decorators. Use a separate key for the module body.
+                        start = None if node is tree else (node.decorator_list or [node])[0].lineno
+                        summary = doc.split("\n\n", 1)[0]
+                        self.descriptions[filename, start] = clip(" ".join(summary.split()), 280)
+                for start, end in sorted(spans, key=lambda span: span[0] - span[1]):
                     for number in range(start, end + 1):
                         starts[number] = start
             except (SyntaxError, ValueError, RecursionError):
@@ -522,6 +533,10 @@ class Recorder:
             self.finish_line(state.stack[-1])
             entry = state.stack.pop()
             event, started = entry["event"], entry["started"]
+            start = None if event["name"] == "<module>" else event["line"]
+            description = self.descriptions.get((frame.f_code.co_filename, start))
+            if description:
+                event["description"] = description
             event["ms"] = round((time.perf_counter() - started) * 1000, 3)
             # Without line events a handled exception cannot be told apart, so only traced calls are marked here.
             if entry.get("exception") and frame.f_trace_lines:

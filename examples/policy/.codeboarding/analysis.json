@@ -1,7 +1,7 @@
 {
  "description": "A small vision policy: render a camera frame, crop and resize it, and steer toward a red target.",
  "metadata": {
-  "generated_at": "2026-12-11T16:32:35+00:00",
+  "generated_at": "2026-12-15T07:19:47+00:00",
   "generator": "SeeTheVibe indexer"
  },
  "components": [
@@ -25,7 +25,7 @@
      "qualified_name": "main.main",
      "reference_file": "main.py",
      "reference_start_line": 17,
-     "reference_end_line": 24
+     "reference_end_line": 25
     }
    ]
   },
@@ -61,19 +61,19 @@
      "qualified_name": "preprocess.crop",
      "reference_file": "preprocess.py",
      "reference_start_line": 6,
-     "reference_end_line": 7
+     "reference_end_line": 8
     },
     {
      "qualified_name": "preprocess.resize",
      "reference_file": "preprocess.py",
-     "reference_start_line": 10,
-     "reference_end_line": 14
+     "reference_start_line": 11,
+     "reference_end_line": 15
     },
     {
      "qualified_name": "preprocess.to_tensor",
      "reference_file": "preprocess.py",
-     "reference_start_line": 17,
-     "reference_end_line": 19
+     "reference_start_line": 18,
+     "reference_end_line": 20
     }
    ]
   },
@@ -93,7 +93,7 @@
      "qualified_name": "policy.Policy",
      "reference_file": "policy.py",
      "reference_start_line": 6,
-     "reference_end_line": 19
+     "reference_end_line": 20
     }
    ]
   }
@@ -113,7 +113,7 @@
      "description": "",
      "call_sites": [
       {
-       "line": 21,
+       "line": 22,
        "column": 13
       }
      ]
@@ -124,7 +124,7 @@
      "description": "",
      "call_sites": [
       {
-       "line": 23,
+       "line": 24,
        "column": 17
       }
      ]
@@ -198,19 +198,19 @@
  ],
  "files": {
   "camera.py": {
-   "content_hash": "c0b535dd7407e54e",
+   "content_hash": "f77269cdaf7e3a8e",
    "methods": {}
   },
   "main.py": {
-   "content_hash": "aaa88bdfa29826f2",
+   "content_hash": "dfe7cb367c2ba9c1",
    "methods": {}
   },
   "policy.py": {
-   "content_hash": "715aa0fefaa3c00e",
+   "content_hash": "b1fac8bd8cbfb566",
    "methods": {}
   },
   "preprocess.py": {
-   "content_hash": "30ff22613d50fd85",
+   "content_hash": "be984405617e9b64",
    "methods": {}
   }
  },
@@ -233,56 +233,56 @@
    "file_path": "main.py",
    "qualified_name": "main.main",
    "start_line": 17,
-   "end_line": 24,
+   "end_line": 25,
    "type": "function"
   },
   "policy.Policy": {
    "file_path": "policy.py",
    "qualified_name": "policy.Policy",
    "start_line": 6,
-   "end_line": 19,
+   "end_line": 20,
    "type": "class"
   },
   "policy.Policy.__init__": {
    "file_path": "policy.py",
    "qualified_name": "policy.Policy.__init__",
    "start_line": 7,
-   "end_line": 8,
+   "end_line": 9,
    "type": "method"
   },
   "policy.Policy.attention": {
    "file_path": "policy.py",
    "qualified_name": "policy.Policy.attention",
-   "start_line": 10,
-   "end_line": 12,
+   "start_line": 11,
+   "end_line": 13,
    "type": "method"
   },
   "policy.Policy.act": {
    "file_path": "policy.py",
    "qualified_name": "policy.Policy.act",
-   "start_line": 14,
-   "end_line": 19,
+   "start_line": 15,
+   "end_line": 20,
    "type": "method"
   },
   "preprocess.crop": {
    "file_path": "preprocess.py",
    "qualified_name": "preprocess.crop",
    "start_line": 6,
-   "end_line": 7,
+   "end_line": 8,
    "type": "function"
   },
   "preprocess.resize": {
    "file_path": "preprocess.py",
    "qualified_name": "preprocess.resize",
-   "start_line": 10,
-   "end_line": 14,
+   "start_line": 11,
+   "end_line": 15,
    "type": "function"
   },
   "preprocess.to_tensor": {
    "file_path": "preprocess.py",
    "qualified_name": "preprocess.to_tensor",
-   "start_line": 17,
-   "end_line": 19,
+   "start_line": 18,
+   "end_line": 20,
    "type": "function"
   }
  },
@@ -292,7 +292,7 @@
    "main.observe",
    [
     [
-     23,
+     24,
      28
     ]
    ],
@@ -303,7 +303,7 @@
    "policy.Policy.__init__",
    [
     [
-     21,
+     22,
      13
     ]
    ],
@@ -314,7 +314,7 @@
    "policy.Policy.act",
    [
     [
-     23,
+     24,
      17
     ]
    ],
@@ -369,7 +369,7 @@
    "policy.Policy.attention",
    [
     [
-     16,
+     17,
      18
     ]
    ],

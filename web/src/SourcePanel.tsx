@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType } from '@codemirror/view'
+import { Decoration, EditorView, WidgetType, lineNumbers } from '@codemirror/view'
+import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import type { DecorationSet } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { cpp } from '@codemirror/lang-cpp'
@@ -12,7 +13,7 @@ import { python } from '@codemirror/lang-python'
 import { rust } from '@codemirror/lang-rust'
 import { AlertCircle, ChevronRight, Code2, FileCode2, Paperclip, RotateCcw, Save, X } from 'lucide-react'
 import { basename } from './types'
-import type { Document, Reference } from './types'
+import type { Document, Excerpt, Reference } from './types'
 
 export type Jump = { ref: Reference; count: number }
 export type RunMark = { path: string; line: number; kind: 'current' | 'site' | 'value'; text?: string; image?: string }
@@ -82,6 +83,32 @@ const languages = [
   { match: /\.rs$/i, name: 'Rust', create: rust },
   { match: /\.(c|h|cpp|cc|hpp|cxx)$/i, name: 'C / C++', create: cpp },
 ]
+
+/** Render the saved request snapshot, even when the editor has since changed. */
+export function SourceExcerpt({ excerpt, line }: { excerpt: Excerpt; line?: number }) {
+  const mount = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const language = languages.find(entry => entry.match.test(excerpt.path))
+    const editor = new EditorView({
+      parent: mount.current!,
+      doc: excerpt.text,
+      extensions: [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.lineWrapping,
+        syntaxHighlighting(defaultHighlightStyle), theme,
+        lineNumbers({ formatNumber: n => String(n + excerpt.start - 1) }),
+        ...(language ? [language.create(excerpt.path)] : [])],
+    })
+    if (line && line >= excerpt.start && line <= excerpt.end) {
+      const pos = editor.state.doc.line(line - excerpt.start + 1).from
+      editor.dispatch({ effects: [
+        StateEffect.appendConfig.of(EditorView.decorations.of(Decoration.set([
+          Decoration.line({ class: 'cm-citation' }).range(pos),
+        ]))), EditorView.scrollIntoView(pos, { y: 'center' }),
+      ] })
+    }
+    return () => editor.destroy()
+  }, [excerpt, line])
+  return <div ref={mount} className="source-excerpt" />
+}
 
 function CodeEditor({ doc, jump, marks, onChange, onCursor }: {
   doc: Document; jump: Jump | null; marks: RunMark[]; onChange: (value: string) => void; onCursor: (line: number, col: number) => void;
@@ -165,10 +192,10 @@ export default function SourcePanel({ active, docs, tabs, jump, saving, loading,
       <button className="icon-button" title="Attach this file to chat" aria-label="Attach this file to chat" onClick={onAttach}><Paperclip size={15} /></button>
     </div>}
     {error && <div className="editor-alert error" role="alert"><AlertCircle size={15} />{error}</div>}
-    {doc?.stale && <div className="editor-alert"><AlertCircle size={15} />Source changed since analysis. Indexed line numbers may have shifted.</div>}
+    {doc?.stale && <div className="editor-alert"><AlertCircle size={15} />분석 이후 코드가 바뀌어 표시된 줄 번호가 다를 수 있어요.</div>}
     <div className="source-body">
       {doc ? <CodeEditor key={doc.path} doc={doc} jump={jump} marks={marks.filter(mark => mark.path === doc.path)} onChange={value => onChange(doc.path, value)} onCursor={(line, col) => setCursor({ line, col })} />
-        : <div className="empty-source"><FileCode2 size={29} /><strong>{loading ? 'Opening file…' : 'Open a source file'}</strong><span>Choose a file or symbol in the architecture map.</span></div>}
+        : <div className="empty-source"><FileCode2 size={29} /><strong>{loading ? '파일을 여는 중…' : '소스 코드 열기'}</strong><span>지도에서 파일이나 함수를 선택하세요.</span></div>}
     </div>
     <div className="editor-status"><span>{doc ? `${dirty ? 'Unsaved changes' : 'UTF-8'} · ${language}` : 'No file open'}</span>{doc && <span>Ln {cursor.line}, Col {cursor.col}</span>}</div>
   </section>

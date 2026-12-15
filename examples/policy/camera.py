@@ -4,7 +4,7 @@ import numpy as np
 
 
 def render(step, height=120, width=160):
-    """Return an RGB frame in which the target moves right as steps advance."""
+    """Draw the red target on an RGB image. Each new frame moves the target 16 pixels to the right."""
     rows, columns = np.mgrid[0:height, 0:width]
     frame = np.empty((height, width, 3), dtype=np.uint8)
     frame[..., 0] = 40 + 60 * rows // height

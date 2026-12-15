@@ -10,6 +10,7 @@ import sys
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from agent import Agent
+from agent_context import preview
 from runtime import Runtime
 from study import StudyLog
 from workspace import RequestError, Workspace
@@ -102,6 +103,8 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/reload":
                 workspace.reload()
                 return {"ok": True}
+            if route == "/api/context":
+                return preview(workspace, body.get("attachments", []))
             if route == "/api/chat":
                 return agent.respond(workspace, body)
             if route == "/api/apply":

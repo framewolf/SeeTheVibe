@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent } from 'react'
+import type { PointerEvent, ReactNode } from 'react'
 import { AlertCircle, ArrowRight, ChevronLeft, ChevronRight, Code2, Paperclip, Pause, Play, RotateCw, StepBack, StepForward } from 'lucide-react'
-import { Modal } from './ChatPanel'
+import { Modal } from './Modal'
 import { changedValues, format, plain, shortType } from './runValues'
 import type { Comparison, Named, Run, RunEvent, Statistics, StepItem, Value } from './types'
 
@@ -162,6 +162,7 @@ function Compare({ comparison, events, onStep, onClose }: { comparison: Comparis
 }
 
 type Props = {
+  guide: ReactNode;
   run: Run | null; step: number; outside: boolean; recording: boolean; error: string; attached: string[]; follow: boolean;
   onFollow: () => void; onStep: (step: number) => void; onRecord: () => void; onAttach: (item: StepItem) => void; onShowEverywhere: () => void;
 }
@@ -178,7 +179,7 @@ function highlights(events: RunEvent[]) {
   return [...new Set([...first.values(), ...last.values()])].sort((a, b) => a - b)
 }
 
-export function RunPanel({ run, step, outside, recording, error, attached, follow, onFollow, onStep, onRecord, onAttach, onShowEverywhere }: Props) {
+export function RunPanel({ run, step, guide, outside, recording, error, attached, follow, onFollow, onStep, onRecord, onAttach, onShowEverywhere }: Props) {
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [skip, setSkip] = useState(true)
@@ -237,8 +238,8 @@ export function RunPanel({ run, step, outside, recording, error, attached, follo
       <div className="run-empty">
         <Play size={22} aria-hidden="true" />
         <strong>{!run ? 'Loading…' : run.available ? 'Nothing from this workspace ran.' : 'See what happens when the code runs'}</strong>
-        {run?.canRun && <span>This runs <code>{program}</code> once and records it, so you can watch it step by step on the map.</span>}
-        {run && !run.canRun && <span>Start SeeTheVibe with <code>--run "main.py"</code> to choose the program to record.</span>}
+        {run?.canRun && <span><code>{program}</code>을 한 번 실행하고 함수 호출과 입출력을 기록해요. 지도에서 한 단계씩 확인하세요.</span>}
+        {run && !run.canRun && <span>서버를 시작할 때 <code>--run "main.py"</code>로 기록할 프로그램을 지정하세요.</span>}
         {record}
         {error && <p className="run-notice error" role="alert"><AlertCircle size={14} />{error}</p>}
       </div>
@@ -272,7 +273,7 @@ export function RunPanel({ run, step, outside, recording, error, attached, follo
       </span>
       <span className="panel-spacer" />
       {!follow && <button className="button subtle" title="Show the code of each step" onClick={onFollow}><Code2 size={13} />Show code</button>}
-      <button className="button attach-button" disabled={isAttached || !event.indexed} title={isAttached ? 'Added to the chat' : 'Add this step to the chat'}
+      <button className="button attach-button" disabled={isAttached || !event.indexed} title={isAttached ? 'Added to the chat' : '현재 단계의 실행값과 코드를 채팅에 첨부'}
         onClick={() => { setPlaying(false); onAttach(item) }}><Paperclip size={13} />Ask about this</button>
       {record}
     </div>
@@ -282,25 +283,26 @@ export function RunPanel({ run, step, outside, recording, error, attached, follo
     {run.stale && <p className="run-notice" role="status"><AlertCircle size={14} />The code has changed. Press Run again to update the replay.</p>}
     {run.comparison && !run.stale && <p className="run-notice changed" role="status">The program behaved differently this time.<button className="text-button" onClick={() => { setPlaying(false); setComparing(true) }}>See what changed</button></p>}
     <div className="run-body" ref={body} onPointerDown={() => setPlaying(false)}>
-      {step === 0 && <p className="run-intro">Press play to watch <code>{program}</code> run. <strong>Orange</strong> on the map is the part running now. The code shows what each line did.</p>}
+      {guide}
+      {step === 0 && <p className="run-intro"><code>{program}</code>의 실행 기록이에요. 지도에서 <strong>주황색</strong>은 현재 단계, 코드 오른쪽은 그 줄에서 바뀐 값이에요.</p>}
       {event.raised && <p className="run-raised"><AlertCircle size={13} />This step failed. {event.exception}</p>}
       {(!!inputs.length || returned || !!changes.length || event.name !== '<module>') && <div className="run-io">
-        <section aria-label="Input"><h3>Went in</h3>
+        <section aria-label="Input"><h3>Went in · 입력</h3>
           {inputs.length ? <Plain items={inputs} images={run.images} /> : <span className="value-type">Nothing</span>}
         </section>
         <ArrowRight className="run-arrow" size={16} aria-hidden="true" />
-        <section aria-label="Output"><h3>Came out</h3>
+        <section aria-label="Output"><h3>Came out · 결과</h3>
           {returned ? <Plain items={[{ name: '', value: returned }]} images={run.images} /> : !changes.length && <span className="value-type">Nothing</span>}
           {!!changes.length && <ul className="plain-list">{changes.map(change => <li key={change.name}><span className="value-name">{change.name}</span>
             <span className="value-change">{change.before && <>{plain(change.before)}<ArrowRight size={11} aria-label="became" /></>}<strong>{plain(change.after)}</strong></span></li>)}</ul>}
         </section>
       </div>}
-      {returns.filter(value => value != null).length > 2 && <div className="run-history"><span className="value-type">What it returned each time</span>
+      {returns.filter(value => value != null).length > 2 && <div className="run-history"><span className="value-type">호출할 때마다 반환한 값</span>
         <Sparkline series={returns} length={returns.length} mark={order} label={`What ${event.name} returned each time`} /></div>}
-      {event.linesTruncated && <p className="run-hint">This step was long, so the code shows only its first part.</p>}
+      {event.linesTruncated && <p className="run-hint">호출이 길어 앞부분의 값만 기록했어요.</p>}
       {outside && <p className="run-hint">{event.indexed ? <>{event.file} is not in this view of the map. <button className="text-button" onClick={onShowEverywhere}>Show all files</button></> : <>{event.file} is not on the map.</>}</p>}
     </div>
-    <div className="run-console" aria-label="Printed output"><h3>Printed so far</h3>
+    <div className="run-console" aria-label="Printed output"><h3>Printed so far · 지금까지 출력</h3>
       <pre ref={printout}>{printed.length ? printed.map((chunk, index) => <span key={index} className={`${chunk.stream} ${chunk.event === event.id ? 'now' : ''}`}>{chunk.text}</span>) : <span className="value-type">Nothing yet</span>}</pre>
     </div>
     <section className="run-bar" aria-label="Replay controls">
@@ -309,7 +311,7 @@ export function RunPanel({ run, step, outside, recording, error, attached, follo
       <button className="icon-button" aria-label="Next step" title="Next step (.)" disabled={step >= last} onClick={() => go(step + 1)}><StepForward size={15} /></button>
       <input type="range" aria-label="Replay position" min={1} max={events.length} value={event.id + 1} onChange={change => go(Number(change.target.value) - 1)} />
       <span className="run-position" aria-live="off" title={about}>Step {event.id + 1} of {events.length}</span>
-      <label title="Play only the first and last time each function runs"><input type="checkbox" checked={skip} onChange={change => setSkip(change.target.checked)} />Skip repeats</label>
+      <label title="각 함수가 처음과 마지막으로 실행된 단계만 재생해요."><input type="checkbox" checked={skip} onChange={change => setSkip(change.target.checked)} />Skip repeats</label>
       <select aria-label="Replay speed" title="Replay speed" value={speed} onChange={change => setSpeed(Number(change.target.value))}>
         {SPEEDS.map(option => <option key={option} value={option}>{option}×</option>)}
       </select>

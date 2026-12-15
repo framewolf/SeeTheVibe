@@ -127,11 +127,11 @@ class Workspace:
                 temporary.unlink(missing_ok=True)
             return self.read(path).response(path)
 
-    def context(self, attachments):
+    def context(self, attachments, *, budget=MAX_SNIPPET_CHARS):
         if not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS:
             raise RequestError(f"Attach up to {MAX_ATTACHMENTS} graph items per message.")
         annotations, snapshots = [], {}
-        remaining = MAX_SNIPPET_CHARS
+        remaining = budget
         with self.lock:
             for attachment in attachments:
                 if not isinstance(attachment, dict) or not isinstance(attachment.get("id"), str):
@@ -145,7 +145,8 @@ class Workspace:
                 annotation = dict(id=element["id"], title=element.get("label", element["title"]),
                                   kind=element["kind"], detail=element["detail"][:3_000], note=note, excerpts=[])
                 annotations.append(annotation)
-                for ref in pick_references(element["refs"])[:4]:
+                references = pick_references(element["refs"])
+                for ref in references[:4]:
                     path = ref["path"]
                     try:
                         if path not in snapshots:
@@ -153,7 +154,7 @@ class Workspace:
                     except (OSError, RequestError):
                         continue
                     source = snapshots[path]
-                    lines = source.content.split("\n")
+                    lines = source.content.removesuffix("\n").split("\n")
                     start = min(len(lines), max(1, ref["start"] - 2))
                     end = min(start + 65, max(start, ref["end"] + 2), len(lines))
                     excerpt = "\n".join(lines[start - 1:end])
@@ -162,8 +163,12 @@ class Workspace:
                         excerpt = excerpt[:min(remaining, 6_000)].rsplit("\n", 1)[0] if "\n" in excerpt[:min(remaining, 6_000)] else ""
                     if excerpt:
                         remaining -= len(excerpt)
+                        last = start + excerpt.count("\n")
                         annotation["excerpts"].append(dict(path=path, start=start,
-                            end=start + excerpt.count("\n"), text=excerpt, stale=source.stale, name=ref["name"]))
+                            end=last, text=excerpt, stale=source.stale, name=ref["name"],
+                            truncated=last < ref["end"]))
+                if len(references) > len(annotation["excerpts"]):
+                    annotation["omitted"] = len(references) - len(annotation["excerpts"])
         return annotations, snapshots
 
     def propose(self, edits, snapshots, annotations):

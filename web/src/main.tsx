@@ -1,15 +1,19 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AlertCircle, Blocks, Check, ChevronRight, CircleHelp, FileDiff, FolderCode, GitFork, RefreshCw, X } from 'lucide-react'
 import { api, graphUrl } from './api'
-import { ChatPanel, Modal } from './ChatPanel'
+import { ChatPanel } from './ChatPanel'
+import { ContextDialog } from './ContextPanel'
+import { attachmentIds, CONTEXT_FILES, useAgentContext } from './agentContext'
+import { Modal } from './Modal'
 import { GraphPanel } from './GraphPanel'
 import { PaneDivider } from './PaneDivider'
 import { QuickStart, hasSeenOnboarding, rememberOnboarding } from './QuickStart'
 import { startStudy, track } from './log'
 import { indexRun, overlayAt } from './runOverlay'
 import { RunPanel } from './RunPanel'
+import { StepGuide } from './StepGuide'
 import { lineNotes } from './runValues'
 import type { PaneSizes } from './PaneDivider'
 import type { Jump, RunMark } from './SourcePanel'
@@ -17,10 +21,17 @@ import { basename, itemTitle } from './types'
 import type { Annotation, Document, Graph, GraphLocation, Item, Proposal, Reference, Reply, Run, Source, Turn, WorkspaceInfo } from './types'
 import '@fontsource-variable/inter/index.css'
 import './styles.css'
+import './context.css'
 
 const OVERVIEW: GraphLocation = { scope: 'root', level: 'components' }
 const SourcePanel = lazy(() => import('./SourcePanel'))
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'The operation failed.'
+const singlePane = window.matchMedia('(max-width: 900px)')
+
+function watchLayout(update: () => void) {
+  singlePane.addEventListener('change', update)
+  return () => singlePane.removeEventListener('change', update)
+}
 
 function App() {
   const [info, setInfo] = useState<WorkspaceInfo | null>(null)
@@ -37,6 +48,8 @@ function App() {
   const [sourceState, setSourceState] = useState({ loading: false, error: '' })
   const [saving, setSaving] = useState(false)
   const [annotations, setAnnotations] = useState<Annotation[]>([])
+  const context = useAgentContext(annotations)
+  const graphLocation = context.enabled ? CONTEXT_FILES : location
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, setPending] = useState(false)
   const [proposal, setProposal] = useState<Proposal | null>(null)
@@ -48,6 +61,7 @@ function App() {
   const [attachmentTip, setAttachmentTip] = useState(() => !hasSeenOnboarding('shortcut'))
   const [notice, setNotice] = useState('')
   const [mobilePanel, setMobilePanel] = useState('map')
+  const inlineGuide = useSyncExternalStore(watchLayout, () => singlePane.matches)
   const [mapExpanded, setMapExpanded] = useState(false)
   const [resizing, setResizing] = useState(false)
   const [run, setRun] = useState<Run | null>(null)
@@ -67,6 +81,7 @@ function App() {
 
   const openFile = async (ref: Reference, force = false, background = false) => {
     if (!background) {
+      if (context.enabled) context.close()
       setMapExpanded(false)
       setMobilePanel('source')
       track('open', { path: ref.path, line: ref.start })
@@ -102,13 +117,13 @@ function App() {
   useEffect(() => {
     let current = true
     setGraphState({ loading: true, error: '' })
-    api<Graph>(graphUrl(location)).then(value => {
+    api<Graph>(graphUrl(graphLocation)).then(value => {
       if (!current) return
       setGraph(value)
       setGraphState({ loading: false, error: '' })
     }).catch(error => { if (current) setGraphState({ loading: false, error: errorMessage(error) }) })
     return () => { current = false }
-  }, [location, revision])
+  }, [graphLocation, revision])
 
   useEffect(() => {
     if (!info?.replay) return
@@ -138,6 +153,7 @@ function App() {
   ] : [], [call, caller, run])
   // A refreshed snapshot of the same run brings new event objects; only a different call counts as a step.
   const callKey = call ? `${run!.stamp}:${call.id}` : ''
+  const guide = call && run && <StepGuide key={run.stamp} run={run} event={call} />
   const followed = useRef('')
   useEffect(() => {
     if (!follow || !call?.indexed) { followed.current = ''; return }
@@ -164,7 +180,7 @@ function App() {
       setStep(0)
       setAnnotations(previous => previous.filter(annotation => annotation.item.kind !== 'step'))
       setRunState({ recording: false, error: '' })
-      setNotice(`Recorded ${recorded.events.length} steps.`)
+      setNotice(`실행 과정 ${recorded.events.length}단계를 기록했어요.`)
     } catch (error) { track('record-error', { error: errorMessage(error) }); setRunState({ recording: false, error: errorMessage(error) }) }
   }
 
@@ -184,7 +200,15 @@ function App() {
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [dirty])
 
+  const openContext = () => {
+    setNotice('')
+    if (runMode) { track('run-mode', { shown: false }); setRunMode(false) }
+    setSelected(null)
+    context.open()
+  }
+
   const navigate = (next: GraphLocation) => {
+    if (context.enabled) context.close()
     if (location.scope === next.scope && location.level === next.level && location.file === next.file) return
     track('navigate', { scope: next.scope, level: next.level, file: next.file })
     setLocation(next)
@@ -192,6 +216,7 @@ function App() {
   }
 
   const reveal = (annotation: Annotation) => {
+    context.close()
     if (annotation.item.kind === 'step') {
       setRunMode(true)
       setStep(Number(annotation.item.id.split(':').at(-1)))
@@ -206,8 +231,9 @@ function App() {
   }
 
   const select = (item: Item) => {
-    track('select', { kind: item.kind, id: item.id, level: location.level })
-    setSelected({ item, location })
+    track('select', { kind: item.kind, id: item.id, level: graphLocation.level })
+    setSelected({ item, location: graphLocation })
+    if (context.enabled) return
     if (item.kind === 'component' && item.scope) track('navigate', { scope: item.scope, level: 'files' })
     if (item.kind === 'component' && item.scope) {
       setLocation({ scope: item.scope, level: 'files' })
@@ -217,16 +243,18 @@ function App() {
     }
   }
 
-  const attach = (item: Item, origin = location) => {
+  const attach = (item: Item, origin = graphLocation) => {
+    if (context.sent) openContext()
     if (annotations.some(annotation => annotation.item.id === item.id)) return false
-    if (annotations.length >= 8) { setNotice('Attach up to 8 diagram items per message.'); return false }
+    if (annotations.length >= 8) { setNotice('한 번에 최대 8개 항목을 첨부할 수 있어요.'); return false }
     setAnnotations(previous => [...previous, { item, location: origin, note: '' }])
     track('attach', { kind: item.kind, id: item.id })
-    setNotice(`${itemTitle(item)} attached to chat.`)
+    if (!context.enabled) setNotice(`${itemTitle(item)} 첨부 완료`)
     return true
   }
 
   const removeAttachment = (id: string) => {
+    if (context.sent) openContext()
     track('detach', { id })
     setAnnotations(previous => previous.filter(annotation => annotation.item.id !== id))
   }
@@ -239,7 +267,7 @@ function App() {
   const toggleAttachment = (item: Item, origin: GraphLocation) => {
     if (annotations.some(annotation => annotation.item.id === item.id)) {
       removeAttachment(item.id)
-      setNotice(`${itemTitle(item)} removed from chat.`)
+      if (!context.enabled) setNotice(`${itemTitle(item)} 첨부 해제`)
     } else if (!attach(item, origin)) return
     if (attachmentTip) dismissAttachmentTip()
   }
@@ -326,6 +354,7 @@ function App() {
       setLocation(OVERVIEW)
       setSelected(null)
       setAnnotations([])
+      context.close()
       setRevision(previous => previous + 1)
       setNotice('CodeBoarding map reloaded.')
     } catch (error) { setNotice(errorMessage(error)) }
@@ -334,6 +363,7 @@ function App() {
 
   const runTurn = async (turn: Turn, retry = false) => {
     if (sending.current) return
+    if (context.sent) context.close()
     sending.current = true
     const preceding = retry ? turns.slice(0, turns.findIndex(previous => previous.id === turn.id)) : turns
     const history = preceding.filter(previous => previous.reply).flatMap(previous => {
@@ -348,10 +378,15 @@ function App() {
       notes: turn.attachments.filter(annotation => annotation.note).length, text: info?.studyMessages ? turn.message : undefined })
     try {
       const reply = await api<Reply>('chat', { message: turn.message, history,
-        attachments: turn.attachments.map(annotation => ({ id: annotation.item.id, note: annotation.note })) })
+        attachments: attachmentIds(turn.attachments), contextVersion: turn.contextVersion })
+      if (turn.contextVersion) {
+        context.showSent(reply.annotations)
+        setSelected(null)
+      }
       track('reply', { turn: turn.id, ms: Math.round(performance.now() - started), proposals: reply.proposals.length, rejected: reply.rejected })
       setTurns(previous => previous.map(entry => entry.id === turn.id ? { ...entry, reply } : entry))
     } catch (error) {
+      if (turn.contextVersion) context.close()
       track('reply-error', { turn: turn.id, ms: Math.round(performance.now() - started), error: errorMessage(error) })
       setTurns(previous => previous.map(entry => entry.id === turn.id ? { ...entry, error: errorMessage(error) } : entry))
     } finally { setPending(false); sending.current = false }
@@ -379,6 +414,7 @@ function App() {
       setProposal(null)
       setMobilePanel('source')
       setMapExpanded(false)
+      context.close()
       setNotice(`Change applied to ${basename(saved.path)}.`)
       refreshRun()
     } catch (error) { setProposalError(errorMessage(error)) }
@@ -394,7 +430,7 @@ function App() {
   const generatedAt = info?.generatedAt ? new Date(info.generatedAt) : null
   const date = generatedAt && !Number.isNaN(generatedAt.valueOf()) ? generatedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''
   const hasSource = tabs.length > 0
-  const layout = hasSource && !mapExpanded ? 'editor' : 'pair'
+  const layout = hasSource && !mapExpanded && !context.enabled ? 'editor' : 'pair'
   const paneStyles = Object.fromEntries(Object.entries(paneSizes[layout]).map(([pane, size]) => [`--pane-${pane}`, `${size}fr`])) as CSSProperties
   const resizePanes = (sizes: PaneSizes) => setPaneSizes(previous => ({ ...previous, [layout]: sizes }))
   const closeQuickStart = () => {
@@ -420,16 +456,17 @@ function App() {
     <nav className="mobile-nav" aria-label="Workspace panes">
       {([['map', 'Architecture'], ['source', 'Source'], ['chat', 'Assistant']] as const)
         .filter(([tab]) => tab !== 'source' || hasSource)
-        .map(([tab, label]) => <button key={tab} aria-pressed={mobilePanel === tab} onClick={() => setMobilePanel(tab)}>{label}</button>)}
+        .map(([tab, label]) => <button key={tab} aria-pressed={mobilePanel === tab} onClick={() => { if (tab === 'source') context.close(); setMobilePanel(tab) }}>{label}</button>)}
     </nav>
     <main className="workbench" data-mobile={mobilePanel} data-layout={layout} data-resizing={resizing || undefined} style={paneStyles}>
-      <GraphPanel graph={graph} location={location} selected={selected?.item || null} attached={annotations.map(entry => entry.item.id)}
+      <GraphPanel context={context} onContext={openContext} graph={graph} location={graphLocation}
+        selected={selected && (selected.location === CONTEXT_FILES) === context.enabled ? selected.item : null} attached={annotations.map(entry => entry.item.id)}
         onLocation={navigate} onSelect={select} onClearSelection={() => setSelected(null)} onAttach={item => attach(item, selected?.location)}
         onToggleAttachment={toggleAttachment} onOpen={ref => void openFile(ref)} expanded={mapExpanded} onExpand={setMapExpanded}
-        canExpand={hasSource} resizing={resizing} {...graphState}
+        canExpand={hasSource && !context.enabled} resizing={resizing} {...graphState}
         overlay={overlay} canReplay={!!info?.replay} runMode={runMode} runAvailable={!!run?.available} onNextCall={nextCall}
-        onRunMode={shown => { track('run-mode', { shown }); setRunMode(shown); setFollow(true); if (!shown && selected?.item.kind === 'edge' && selected.item.runtime) setSelected(null) }}>
-        {runMode && <RunPanel run={run} step={step} outside={!!overlay?.outside} attached={annotations.map(entry => entry.item.id)} {...runState}
+        onRunMode={shown => { if (shown) context.close(); track('run-mode', { shown }); setRunMode(shown); setFollow(true); if (!shown && selected?.item.kind === 'edge' && selected.item.runtime) setSelected(null) }}>
+        {runMode && <RunPanel run={run} step={step} guide={inlineGuide && guide} outside={!!overlay?.outside} attached={annotations.map(entry => entry.item.id)} {...runState}
           follow={follow} onFollow={() => { track('follow', { on: true }); setFollow(true) }}
           onStep={setStep} onRecord={() => void recordRun()} onAttach={item => attach(item)}
           onShowEverywhere={() => navigate({ scope: 'root', level: 'files' })} />}
@@ -443,16 +480,20 @@ function App() {
       <PaneDivider key={layout} left={layout === 'editor' ? 'source' : 'map'} right="chat"
         label={layout === 'editor' ? 'Resize Source and Assistant' : 'Resize Architecture and Assistant'}
         onResize={resizePanes} onResizing={setResizing} />
-      <ChatPanel info={info} annotations={annotations} turns={turns} pending={pending} changes={changes}
+      {!inlineGuide && guide}
+      <ChatPanel context={context} dirty={dirty} onContext={openContext} info={info} annotations={annotations} turns={turns} pending={pending} changes={changes}
         showAttachmentTip={attachmentTip} onDismissAttachmentTip={dismissAttachmentTip}
         onRemove={removeAttachment}
         onNote={(id, note) => setAnnotations(previous => previous.map(entry => entry.item.id === id ? { ...entry, note } : entry))}
-        onReveal={reveal} onOpen={ref => void openFile(ref)} onNavigate={navigate}
-        onSend={message => { void runTurn({ id: crypto.randomUUID(), message, attachments: annotations }) }} onRetry={turn => void runTurn(turn, true)}
+        onReveal={reveal}
+        onSend={message => { void runTurn({ id: crypto.randomUUID(), message, attachments: annotations, contextVersion: context.preview?.version }) }} onRetry={turn => void runTurn(turn, true)}
         onPreview={value => { track('preview', { path: value.path }); setProposal(value); setProposalError('') }} onReset={() => setTurns([])} />
     </main>
     <footer className="app-footer"><div><GitFork size={13} /> CodeBoarding {info && <><span className="status-separator">·</span>{info.fileCount} indexed files</>}</div><div>{date && <span className="analysis-date">Analyzed {date}<span className="status-separator">·</span></span>}<span><span className="online-dot" /> Local workspace</span></div></footer>
     {notice && <div className="toast" role="status"><span>{notice}</span><button className="icon-button" onClick={() => setNotice('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
+    {context.inspection && <ContextDialog inspection={context.inspection} pending={pending}
+      onClose={() => context.inspect(null)} onOpen={ref => void openFile(ref)}
+      onAttach={item => attach(item, { scope: 'root', level: 'symbols', file: item.kind === 'symbol' ? item.file : undefined })} />}
     {proposal && <Modal title="Review proposed change" onClose={() => { if (!applying) setProposal(null) }}>
       <div className="diff-path"><FileDiff size={17} />{proposal.path}</div>
       <div className="diff" aria-label="Proposed diff">{proposal.diff.map((line, index) => {
@@ -464,14 +505,13 @@ function App() {
     </Modal>}
     {info && quickStart && !help && <QuickStart onClose={closeQuickStart} onExplore={exploreFromQuickStart} />}
     {help && <Modal title="Using SeeTheVibe" onClose={() => setHelp(false)}><div className="help-content">
-      <p>Select a component to open its file dependency graph. Use Components to explore its subcomponents. Open a file to edit it, or use <strong>View symbols</strong> to jump to declarations and call sites.</p>
-      <p>Drag a divider between panes to change their widths. You can also focus a divider and use the left and right arrow keys.</p>
-      <p>Drag to explore when the map extends beyond the canvas. Use <strong>Fit diagram</strong> to bring the whole map back into view.</p>
-      <p><kbd>Shift</kbd> + click any node or relationship to attach it to chat. Repeat the gesture to remove it. You can also select an item and use <strong>Attach to chat</strong>. Click a context chip to write a note.</p>
-      <p>Select a relationship and open <strong>Source evidence</strong> to see its source references.</p>
-      {info?.replay && <p>Press <strong>Replay</strong> above the map to watch the program run step by step. Orange is the part running now. Each step shows what went in and what came out. Press <kbd>,</kbd> and <kbd>.</kbd> to step and <kbd>K</kbd> to play or pause.</p>}
-      <p>Save source edits with <kbd>Ctrl</kbd> + <kbd>S</kbd> or <kbd>⌘</kbd> + <kbd>S</kbd>. The assistant receives saved excerpts. Review proposed changes in the diff before applying them.</p>
-      {info?.mode === 'demo' && <p>The local demo summarizes indexed context and previews a Python comment. Restart with <code>OPENAI_API_KEY</code> for model responses.</p>}
+      <p>지도에서 컴포넌트를 누르면 관련 파일이 열려요. 파일을 선택하고 <strong>View symbols</strong>를 누르면 함수와 클래스의 관계를 볼 수 있어요.</p>
+      <p>화면을 나누는 선을 드래그하거나 왼쪽·오른쪽 화살표로 창 크기를 조절하세요. <strong>Fit diagram</strong>은 지도를 한 화면에 맞춰요.</p>
+      <p><kbd>Shift</kbd> + 클릭으로 노드나 연결선을 첨부하고, 한 번 더 누르면 해제해요. 연결선은 <strong>Source evidence</strong>에서 호출 위치를 확인할 수 있어요.</p>
+      <p><strong>Agent Context</strong>에서 초록색은 첨부한 코드, 주황색은 아직 첨부하지 않은 추천 코드예요. 파일을 누르면 실제로 보낼 줄과 메모를 확인할 수 있어요. 답변 아래의 근거를 누르면 질문을 보낸 시점의 코드가 열려요.</p>
+      {info?.replay && <p><strong>Replay</strong>에서는 주황색이 현재 실행 중인 부분이에요. <kbd>,</kbd>와 <kbd>.</kbd>으로 한 단계씩 이동하고 <kbd>K</kbd>로 재생하거나 멈춰요. Function guide의 핀을 누르면 설명을 고정할 수 있어요.</p>}
+      <p><kbd>Ctrl</kbd> + <kbd>S</kbd> 또는 <kbd>⌘</kbd> + <kbd>S</kbd>로 저장한 코드만 첨부돼요. 제안된 변경은 <strong>Review diff</strong>에서 먼저 확인하세요.</p>
+      {info?.mode === 'demo' && <p>로컬 데모는 첨부 요약과 예제 답변을 제공해요. 실제 AI에 질문하려면 <code>OPENAI_API_KEY</code>를 설정하고 서버를 다시 시작하세요.</p>}
       <button className="button subtle" onClick={() => { setHelp(false); setQuickStart(true) }}>Show quick start <ChevronRight size={14} /></button>
     </div></Modal>}
   </div>

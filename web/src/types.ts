@@ -22,11 +22,16 @@ export type WorkspaceInfo = {
 export type Source = { path: string; content: string; version: string; stale: boolean }
 export type Document = Source & { original: string }
 export type Annotation = { item: Item; note: string; location: GraphLocation }
-export type Excerpt = { path: string; start: number; end: number; text: string; stale: boolean; name: string }
-export type SentAnnotation = { id: string; title: string; kind: Item['kind']; detail: string; note: string; excerpts: Excerpt[] }
+export type Excerpt = Reference & { text: string; stale: boolean; truncated?: boolean }
+export type SentAnnotation = { id: string; title: string; kind: Item['kind']; detail: string; note: string; excerpts: Excerpt[]; omitted?: number }
+export type Suggestion = { item: NodeItem; annotation: SentAnnotation; caller: boolean; related: string }
+export type ContextPreview = {
+  annotations: SentAnnotation[]; suggestions: Suggestion[]; used: number; limit: number; maxAttachments: number; version: string
+}
+export type Citation = { path: string; line: number }
 export type Proposal = { id: string; path: string; diff: string[] }
-export type Reply = { message: string; proposals: Proposal[]; rejected: number; annotations: SentAnnotation[] }
-export type Turn = { id: string; message: string; attachments: Annotation[]; reply?: Reply; error?: string }
+export type Reply = { message: string; proposals: Proposal[]; rejected: number; annotations: SentAnnotation[]; citations: Citation[] }
+export type Turn = { id: string; message: string; attachments: Annotation[]; contextVersion?: string; reply?: Reply; error?: string }
 
 export type Statistics = { min?: number | null; max?: number | null; mean?: number | null; nonfinite?: number; sampled?: number }
 export type Value = {
@@ -37,6 +42,7 @@ export type Value = {
 export type Named = { name: string; value: Value }
 export type RunEvent = {
   id: number; parent: number | null; depth: number; file: string; name: string; line: number; site: number | null;
+  description?: string;
   args: Named[]; result: Value | null; changed: Named[]; locals: Named[]; ms: number; raised?: boolean; thread?: string;
   lines?: LineStep[]; linesTruncated?: boolean; localsDropped?: boolean; exception?: string;
   symbol: string | null; owners: string[]; indexed: boolean;
