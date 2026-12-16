@@ -84,16 +84,18 @@ export function Survey({ trial }: { trial: Trial }) {
       </header>
       {phase === 'done' ? <>
         <h1>과제 {task}의 응답을 마쳤습니다.</h1>
-        {trial.nextPort ? <>
+        {trial.nextTask || trial.nextPort ? <>
           <p>A 작업 폴더를 닫고 다음 과제를 시작해 주세요. B에서도 설문을 포함해 약 5분 30초가 걸립니다.</p>
-          <a className="button primary" href={`http://127.0.0.1:${trial.nextPort}/`} rel="noreferrer">B 사전 설문으로 <ArrowRight size={16} /></a>
+          <a className="button primary" href={trial.nextTask ? '/B/' : `http://127.0.0.1:${trial.nextPort}/`} rel="noreferrer">B 사전 설문으로 <ArrowRight size={16} /></a>
         </> : <p>{task === 'A' ? '진행자에게 완료를 알리고 다음 과제 안내를 기다려 주세요.' : '참여해 주셔서 감사합니다. 진행자에게 완료를 알려 주세요.'}</p>}
       </> : <>
         <h1>{before ? '사용 전 이해도' : '사용 후 경험'}</h1>
         {before ? <>
           <p>코드를 열기 전, 지금 설명할 수 있는 정도에 답해 주세요.</p>
-          <div className="trial-goal"><strong>이번 과제 · 탐색과 구현 4분</strong>{goals[task]}</div>
-        </> : <p>구현을 마치지 못했어도 방금 사용한 화면을 기준으로 답해 주세요.</p>}
+          <div className="trial-goal"><strong>이번 과제 · 4분</strong>{trial.review
+            ? `Agent가 변경한 ${task === 'A' ? '센서 데이터의 전달 건수' : '손글씨 이미지의 밝기'}를 확인하고, 의도와 다르면 코드를 수정한 뒤 다시 확인합니다.`
+            : goals[task]}</div>
+        </> : <p>작업을 마치지 못했어도 방금 사용한 화면을 기준으로 답해 주세요.</p>}
         <form onSubmit={submit}>
           {link ? <div className="trial-external">
             <a className="button primary" href={link} target="_blank" rel="noreferrer">Google 설문 열기 <ExternalLink size={16} /></a>
@@ -122,7 +124,7 @@ export function Survey({ trial }: { trial: Trial }) {
 }
 
 export function StudyBar({ info, trial, busy, dirty }: { info: WorkspaceInfo; trial: Trial; busy: boolean; dirty: boolean }) {
-  const [dialog, setDialog] = useState<'task' | 'finish' | null>('task')
+  const [dialog, setDialog] = useState<'task' | 'finish' | null>(info.review ? null : 'task')
   const [copied, setCopied] = useState(false)
   const { pending, error, advance } = useAdvance('task')
   const close = () => { if (!pending) setDialog(null) }
@@ -131,9 +133,11 @@ export function StudyBar({ info, trial, busy, dirty }: { info: WorkspaceInfo; tr
     catch { setCopied(false) }
   }
   return <>
-    <strong className="trial-code">{trial.code}</strong>
-    <span className="trial-name">{info.name}</span>
-    <button className="button subtle" onClick={() => setDialog('task')}><ClipboardList size={14} />과제 보기</button>
+    {!info.review && <>
+      <strong className="trial-code">{trial.code}</strong>
+      <span className="trial-name">{info.name}</span>
+      <button className="button subtle" onClick={() => setDialog('task')}><ClipboardList size={14} />과제 보기</button>
+    </>}
     {trial.started && <TaskTimer started={trial.started} />}
     <button className="button primary" disabled={busy} onClick={() => setDialog('finish')}>과제 마치기</button>
     {dialog === 'task' && <Modal title={trial.code + ' · 과제 안내'} className="example-dialog" onClose={close}>
@@ -156,6 +160,7 @@ export function StudyBar({ info, trial, busy, dirty }: { info: WorkspaceInfo; tr
     {dialog === 'finish' && <Modal title="과제를 마칠까요?" onClose={close}>
       <div className="task-notes">{dirty ? '화면에 저장하지 않은 수정 사항이 있습니다. 먼저 저장하거나 닫아 주세요.' :
         '사용 후 설문으로 넘어가면 이 화면에서 과제 작업을 계속할 수 없습니다. 편집기에서 변경한 내용을 저장했는지 확인하세요.'}
+        {!dirty && info.review && <div className="trial-goal"><strong>잠깐 생각해 보기 · 선택</strong>{info.review.reflect}</div>}
         {error && <p role="alert">{error}</p>}
       </div>
       <div className="modal-actions">

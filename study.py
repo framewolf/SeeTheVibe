@@ -13,7 +13,7 @@ MAX_EVENTS = 200
 MAX_FILE_BYTES = 20_000_000
 MAX_FIELD = 300
 EVENTS = {
-    "session", "navigate", "select", "attach", "detach", "send", "reply", "reply-error", "preview", "apply", "dismiss",
+    "session", "input-comparison", "navigate", "select", "attach", "detach", "send", "reply", "reply-error", "preview", "apply", "dismiss",
     "save", "open", "run-mode", "record", "record-error", "step", "follow", "help", "hidden", "visible",
 }
 

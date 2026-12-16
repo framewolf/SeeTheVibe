@@ -1,7 +1,6 @@
 """Run both assigned classifier tasks in sequence, or rehearse one task."""
 
 import argparse
-from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
 import os
@@ -9,11 +8,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from threading import Lock, Thread
+from threading import Lock
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from agent import Agent
-from server import APP_DIR, CLASSIFIERS, DIST, ClassifierExample, Server
+from server import APP_DIR, CLASSIFIERS, DIST, ClassifierExample, Server, Session
+from review import BRIEFS, SCENARIO, prepare_review
 from study import StudyLog
 from workspace import RequestError
 
@@ -79,8 +79,7 @@ class Trial:
         self.root = self.folder / self.name
         self.path = self.folder / "session.json"
         self.lock = Lock()
-        self.previous = None
-        self.next_port = None
+        self.paired = not args.task
         self.links = form_links(args.forms, self.code)
         self.questions = json.JSONDecoder().raw_decode(FORM.read_text(encoding="utf-8").split("const SURVEY = ", 1)[1])[0]
         self.labels = dict(participant=participant, task=task, condition=condition(participant, task))
@@ -96,7 +95,15 @@ class Trial:
             version = subprocess.check_output(["git", "-C", str(APP_DIR), "rev-parse", "HEAD"], text=True).strip()
             self.folder.mkdir(parents=True)
             checkout(self.name, self.root, version)
-            self.save(dict(**settings, revision=version, phase="before", created=now()))
+            prepare_review(self.root, task)
+            self.save(dict(**settings, revision=version, phase="before", scenario=SCENARIO, created=now()))
+        self.review = BRIEFS[task] if self.state.get("scenario") == SCENARIO else None
+        if not self.review:  # Keep the original questions when resuming a pre-review study.
+            self.questions.update(
+                title="코드 탐색과 기능 구현 경험 설문",
+                understanding="이 프로젝트에서 학습과 검증을 담당하는 함수들이 어떻게 연결되는지 설명할 수 있다.",
+                tracing="프로그램 실행 중 특정 함수에 어떤 값이 들어가고 어떤 결과가 나오는지 확인하기 쉬웠다.",
+            )
 
     def save(self, state):
         temp = self.path.with_suffix(".tmp")
@@ -108,13 +115,12 @@ class Trial:
         state = self.state
         phase = state["phase"]
         return dict(**self.labels, phase=phase, code=self.code, questions=self.questions,
-                    started=state.get("started"), nextPort=self.next_port if phase == "done" else None,
+                    started=state.get("started"), review=bool(self.review),
+                    nextTask=self.paired and phase == "done" and self.labels["task"] == "A",
                     folder=str(self.root) if phase == "task" else None, link=self.links.get(phase))
 
     def advance(self, body):
         with self.lock:
-            if self.previous and self.previous.state["phase"] != "done":
-                raise RequestError("먼저 A 과제의 사용 후 설문을 제출해 주세요.", 409)
             phase = self.state["phase"]
             if phase == "done" or body.get("phase") != phase:
                 raise RequestError("진행 단계가 바뀌었어요. 새로고침해 주세요.", 409)
@@ -147,19 +153,37 @@ class Trial:
             return {"phase": self.state["phase"]}
 
 
-def task_server(args, trial, port):
+def task_options(args, trial):
     options = argparse.Namespace(**vars(args), no_replay=trial.baseline)
-    example = ClassifierExample(trial.name, options, root=trial.root)
-    study = StudyLog(trial.folder / "logs")
-    agent = Agent(trial.baseline or not options.agent)
-    return Server(port, example.workspace, agent, example.runs.get("train"), study,
-                  {trial.name: example}, trial=trial)
+    example = ClassifierExample(trial.name, options, root=trial.root, review=trial.review)
+    return dict(workspace=example.workspace, agent=Agent(trial.baseline or not args.agent),
+                runtime=example.runs.get("train"), study=StudyLog(trial.folder / "logs"),
+                examples={trial.name: example}, trial=trial)
+
+
+def preview(args):
+    """A facilitator can inspect either case without surveys, timers or study logs."""
+    parent = args.data.resolve() / "review-preview"
+    version = subprocess.check_output(["git", "-C", str(APP_DIR), "rev-parse", "HEAD"], text=True).strip()
+    examples = {}
+    for task, name in TASKS.items():
+        root = parent / name
+        if not root.exists():
+            checkout(name, root, version)
+            prepare_review(root, task)
+        options = argparse.Namespace(**vars(args), no_replay=False)
+        examples[name] = ClassifierExample(name, options, root=root, review=BRIEFS[task])
+    first = examples[TASKS["A"]]
+    with Server(args.port, first.workspace, Agent(not args.agent), first.runs["train"], examples=examples) as server:
+        print(f"진행자 미리보기 · http://127.0.0.1:{server.server_port} · {parent}", flush=True)
+        server.serve_forever()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("participant", choices=PARTICIPANTS, help="P01–P10, or P00 for rehearsal.")
     parser.add_argument("task", nargs="?", choices=TASKS, help="Omit to run A then B with one command.")
+    parser.add_argument("--preview", action="store_true", help="Try both reviews with SeeTheVibe as P00, without surveys.")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--forms", type=Path, help="JSON containing the prefilled Google Forms links.")
     parser.add_argument("--data", type=Path, default=DATA)
@@ -167,6 +191,8 @@ def main():
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--agent", action="store_true", help="Use OpenAI for the SeeTheVibe condition.")
     args = parser.parse_args()
+    if args.preview and (args.participant != "P00" or args.task or args.resume or args.forms):
+        parser.error("미리보기는 P00 --preview로 여세요. 참가자 설문과 별도로 저장합니다.")
     args.run_limit = 300
     if not (DIST / "index.html").is_file():
         parser.error("프런트엔드를 먼저 빌드하세요. npm --prefix web run build")
@@ -177,22 +203,17 @@ def main():
     try:
         os.environ.setdefault("OMP_NUM_THREADS", "2")
         os.environ.setdefault("MKL_NUM_THREADS", "2")
+        if args.preview:
+            return preview(args)
         if not args.resume:
             for task in tasks:
                 if (args.data / args.participant / task).exists():
                     parser.error(f"{args.participant}-{task} 기록이 이미 있습니다. --resume 또는 새 --data 위치를 사용하세요.")
-        # Prepare both workspaces before binding ports so a busy port can be retried with --resume.
+        # Prepare both workspaces before binding the port so a busy port can be retried with --resume.
         trials = [Trial(args, task) for task in tasks]
-        with ExitStack() as stack:
-            trial = trials[0]
-            server = stack.enter_context(task_server(args, trial, args.port))
-            if not args.task:
-                # Separate origins keep stale tabs, study events and edits in their original task.
-                second = stack.enter_context(task_server(args, trials[1], 0))
-                second.trial.previous = trial
-                trial.next_port = second.server_port
-                Thread(target=second.serve_forever, daemon=True).start()
-                stack.callback(second.shutdown)
+        trial = trials[0]
+        second = Session(**task_options(args, trials[1])) if not args.task else None
+        with Server(args.port, **task_options(args, trial), second=second) as server:
             print(f"{trial.code} · http://127.0.0.1:{server.server_port} · {trial.root}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

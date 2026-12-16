@@ -16,7 +16,7 @@ function flush(keepalive = false) {
   timer = 0
   while (queue.length) {
     const events = queue.splice(0, MAX_BATCH)
-    void fetch('/api/log', {
+    void fetch('api/log', {
       method: 'POST', keepalive, headers: { 'X-Threadline-Token': token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ session, events }),
     }).catch(() => undefined)

@@ -13,6 +13,7 @@ import { PaneDivider } from './PaneDivider'
 import { QuickStart, hasSeenOnboarding, rememberOnboarding } from './QuickStart'
 import { startStudy, track } from './log'
 import { StudyBar, Survey } from './StudyPanel'
+import { ReviewTools, type ReviewView } from './ReviewTools'
 import { indexRun, overlayAt } from './runOverlay'
 import { RunPanel } from './RunPanel'
 import { StepGuide } from './StepGuide'
@@ -60,8 +61,9 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
   const [applying, setApplying] = useState(false)
   const [changes, setChanges] = useState<Record<string, 'applied' | 'dismissed'>>({})
   const [help, setHelp] = useState(false)
-  const [quickStart, setQuickStart] = useState(() => !workspace.trial && !hasSeenOnboarding('guide'))
-  const [attachmentTip, setAttachmentTip] = useState(() => !!workspace.trial || !hasSeenOnboarding('shortcut'))
+  const [quickStart, setQuickStart] = useState(() => !workspace.trial && !workspace.review && !hasSeenOnboarding('guide'))
+  const [attachmentTip, setAttachmentTip] = useState(() => !!workspace.trial || !!workspace.review || !hasSeenOnboarding('shortcut'))
+  const [reviewView, setReviewView] = useState<ReviewView>(workspace.review ? 'brief' : null)
   const [notice, setNotice] = useState('')
   const [mobilePanel, setMobilePanel] = useState('map')
   const inlineGuide = useSyncExternalStore(watchLayout, () => singlePane.matches)
@@ -188,6 +190,10 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
   const overlay = useMemo(() => runIndex && run ? overlayAt(runIndex, run, step) : null, [runIndex, run, step])
 
   const recordRun = async () => {
+    if (info.review && dirty) {
+      setNotice('수정한 코드를 먼저 저장하세요.')
+      return
+    }
     ++traceRequest.current
     setRunState({ recording: true, error: '' })
     const started = performance.now()
@@ -198,7 +204,8 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
       setStep(0)
       setAnnotations(previous => previous.filter(({ item }) => item.kind !== 'step' || (example && item.program !== program)))
       setRunState({ recording: false, error: '' })
-      setNotice(`실행 과정 ${recorded.events.length}단계를 기록했어요.`)
+      if (info.review) setReviewView('report')
+      else setNotice(`실행 과정 ${recorded.events.length}단계를 기록했어요.`)
     } catch (error) { track('record-error', { error: errorMessage(error) }); setRunState({ recording: false, error: errorMessage(error) }) }
   }
 
@@ -211,6 +218,24 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
   }
 
   const dirty = Object.values(docs).some(doc => doc.content !== doc.original)
+  const showReviewStep = (target?: number) => {
+    if (context.enabled) context.close()
+    if (!runMode) track('run-mode', { shown: true })
+    setRunMode(true)
+    setMapExpanded(false)
+    setSelected(null)
+    setFollow(true)
+    if (target === undefined) {
+      setMobilePanel('map')
+      void recordRun()
+    } else {
+      setReviewView(null)
+      setStep(target)
+      setMobilePanel('source')
+      const event = run?.events[target]
+      if (event && call?.id === target) void openFile({ path: event.file, start: event.line, end: event.line, name: event.name })
+    }
+  }
   useEffect(() => {
     if (!dirty) return
     const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
@@ -466,8 +491,11 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
     <header className="app-header">
       <div className="identity"><span className="brand-mark"><Blocks size={20} strokeWidth={2.1} /></span><span>{baseline ? '코드 지도' : 'SeeTheVibe'}</span></div>
       <ChevronRight size={14} className="header-divider" />
+      {info.review && <ReviewTools info={info} brief={info.review} view={reviewView} onView={setReviewView} run={run}
+        busy={runState.recording || saving || applying || pending} dirty={dirty} {...runState}
+        onRecord={() => showReviewStep()} onJump={showReviewStep} />}
       {info.trial ? <StudyBar info={info} trial={info.trial} dirty={dirty} busy={runState.recording || saving || applying || pending} /> :
-        example ? <ExamplePicker info={info} disabled={runState.recording || saving || applying || pending}
+        info.review ? null : example ? <ExamplePicker info={info} disabled={runState.recording || saving || applying || pending}
         onStart={() => {
           if (!info.initial) return
           setRunMode(false)
@@ -493,7 +521,7 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
         canExpand={hasSource && !context.enabled} resizing={resizing} {...graphState}
         overlay={overlay} canReplay={!!info?.replay} runMode={runMode} runAvailable={!!run?.available} onNextCall={nextCall}
         onRunMode={shown => { if (shown) context.close(); track('run-mode', { shown }); setRunMode(shown); setFollow(true); if (!shown && selected?.item.kind === 'edge' && selected.item.runtime) setSelected(null) }}>
-        {runMode && <RunPanel key={program} program={example ? program : undefined} onProgram={chooseProgram}
+        {runMode && <RunPanel key={program} program={example && !info.review ? program : undefined} onProgram={chooseProgram}
           run={run} step={step} guide={inlineGuide && guide} outside={!!overlay?.outside} attached={annotations.map(entry => entry.item.id)} {...runState}
           follow={follow} onFollow={() => { track('follow', { on: true }); setFollow(true) }}
           onStep={setStep} onRecord={() => void recordRun()} onAttach={item => attach(example ? { ...item, program } : item)}

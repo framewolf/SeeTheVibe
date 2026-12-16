@@ -1,9 +1,9 @@
 // Paste the whole file in a new project at https://script.google.com/home/projects/create
 // Run createStudyForm. Keep this object valid JSON so the local survey can use it too.
 const SURVEY = {
-  "title": "코드 탐색과 기능 구현 경험 설문",
-  "understanding": "이 프로젝트에서 학습과 검증을 담당하는 함수들이 어떻게 연결되는지 설명할 수 있다.",
-  "tracing": "프로그램 실행 중 특정 함수에 어떤 값이 들어가고 어떤 결과가 나오는지 확인하기 쉬웠다.",
+  "title": "Agent 변경 검토 경험 설문",
+  "understanding": "이 프로젝트에서 준비한 데이터가 어떤 과정을 거쳐 모델에 입력되는지 설명할 수 있다.",
+  "tracing": "실행 중 데이터가 어느 단계에서 어떻게 달라졌는지 확인하기 쉬웠다.",
   "interface": "제공된 코드 탐색 화면에서 원하는 정보를 어디서 찾을지 바로 알 수 있었다.",
   "obstacle": "어디서 막혔고, 어떻게 해결하거나 시도했나요?",
   "hint": "한 문장이면 충분합니다. 막힌 점이 없었다면 ‘없음’이라고 적어 주세요. 이름, 연락처, 코드 원문은 빼 주세요.",
@@ -13,7 +13,7 @@ const SURVEY = {
 
 function createStudyForm() {
   const properties = PropertiesService.getScriptProperties()
-  const saved = properties.getProperty('studyForm')
+  const saved = properties.getProperty('studyFormAgentReviewV1')
   if (saved) {
     const previous = JSON.parse(saved)
     console.log(previous.editor)
@@ -58,7 +58,7 @@ function createStudyForm() {
       .withItemResponse(phase.createResponse(label)).toPrefilledUrl()
   }
   const result = {editor: form.getEditUrl(), links: {before: link('사용 전'), after: link('사용 후')}}
-  properties.setProperty('studyForm', JSON.stringify(result))
+  properties.setProperty('studyFormAgentReviewV1', JSON.stringify(result))
   console.log(result.editor)
   console.log(JSON.stringify(result.links))
 }

@@ -19,12 +19,13 @@ export type Graph = GraphLocation & {
 export type Trial = {
   code: string; participant: string; task: 'A' | 'B'; condition: 'baseline' | 'ours'
   phase: 'before' | 'task' | 'after' | 'done'; link?: string; folder?: string
-  started?: string | null; nextPort?: number | null
+  started?: string | null; nextPort?: number | null; nextTask?: boolean; review?: boolean
   questions: { title: string; understanding: string; tracing: string; interface: string; obstacle: string;
     hint: string; ratings: string[]; notTried: string }
 }
 export type WorkspaceInfo = {
   trial?: Trial
+  review?: ReviewBrief
   name: string; description: string; analysis: string; generatedAt: string;
   examples: string[]; task?: string; initial: Reference | null;
   fileCount: number; mode: 'demo' | 'openai'; model: string; replay: boolean; studyLog?: boolean; studyMessages?: boolean;
@@ -65,11 +66,19 @@ export type Comparison = {
   status: string[]; printed: string[]; durationMs: number[];
 }
 export type Run = {
+  inputs?: InputTrace | null; firstInputs?: InputTrace | null
   blocked?: string; checkpointChanged?: boolean;
   available: boolean; canRun: boolean; command: string; stale: boolean; stamp: string; recordedAt: string; status: 'completed' | 'failed';
   error: { type: string; message: string; file: string | null; line: number | null; event: number | null } | null;
   durationMs: number; events: RunEvent[]; sources: Record<string, Record<string, string>>; trimmed: boolean; comparison: Comparison | null; output: RunOutput[]; images: string[]; totals: RunTotal[]; dropped: number;
 }
+
+export type ReviewBrief = { task: 'A' | 'B'; title: string; goal: string; memo: string; question: string; hint: string; reflect: string }
+export type InputBatch = {
+  available: number; received: number; sizes: number[]; steps: number[]; epoch: number
+  sourceMax?: number; maximum?: number; minimum?: number; sourceImage?: string; image?: string
+}
+export type InputTrace = { stamp: string; split: number; loader: number; train: InputBatch; val: InputBatch }
 
 export function itemTitle(item: Item) {
   return item.kind === 'edge' ? item.label : item.title

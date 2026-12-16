@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from agent import Agent
 from agent_context import preview
 from runtime import Runtime
+from review import attach_review
 from study import StudyLog
 from workspace import RequestError, Workspace
 
@@ -24,7 +25,8 @@ CLASSIFIERS = ("tabular-classifier", "digits-classifier")
 class ClassifierExample:
     """Only the bundled workspaces and their two fixed commands are selectable from the browser."""
 
-    def __init__(self, name, args, *, root=None):
+    def __init__(self, name, args, *, root=None, review=None):
+        self.review = review
         root = root or APP_DIR / "examples" / name
         self.workspace = Workspace(root, root / ".codeboarding" / "analysis.json")
         self.task = (root / "TASK.md").read_text(encoding="utf-8").split("\n---\n")[-1].strip()
@@ -47,16 +49,17 @@ class ClassifierExample:
                 raise RequestError(message, 409)
             return dict(available=False, canRun=False, command="evaluate.py", blocked=message)
         result = runtime.record() if record else runtime.snapshot()
+        if self.review and program == "train" and result["available"]:
+            return attach_review(result, self.review["task"], self.workspace.root, record)
         if program == "evaluate" and result["available"]:
             result["checkpointChanged"] = checkpoint.stat().st_mtime_ns > runtime.trace_path.stat().st_mtime_ns
         return result
 
 
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
+class Session:
+    """An independent workspace, log and browser token on a shared loopback port."""
 
-    def __init__(self, port, workspace, agent, runtime, study=None, examples=None, *, trial=None):
-        super().__init__(("127.0.0.1", port), Handler)
+    def __init__(self, workspace, agent, runtime, study=None, examples=None, *, trial=None):
         self.workspace = workspace
         self.agent = agent
         self.runtime = runtime
@@ -64,6 +67,15 @@ class Server(ThreadingHTTPServer):
         self.examples = examples
         self.trial = trial
         self.token = secrets.token_urlsafe(32)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port, workspace, agent, runtime, study=None, examples=None, *, trial=None, second=None):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.primary = Session(workspace, agent, runtime, study, examples, trial=trial)
+        self.second = second
         self.hosts = {f"{host}:{self.server_port}" for host in ("127.0.0.1", "localhost")}
 
 
@@ -80,10 +92,16 @@ class Handler(BaseHTTPRequestHandler):
             if host not in self.server.hosts:
                 raise RequestError("Use the local SeeTheVibe address.", 403)
             route = urlsplit(self.path)
+            self.session = self.server.primary
+            if route.path.startswith("/B/") and self.server.second:
+                if self.session.trial.state["phase"] != "done":
+                    raise RequestError("먼저 A 과제의 설문을 마쳐 주세요.", 403)
+                self.session = self.server.second
+                route = route._replace(path=route.path[2:])
             if route.path.startswith("/api/"):
                 if self.headers.get("Sec-Fetch-Site") == "cross-site":
                     raise RequestError("Use the SeeTheVibe workspace tab.", 403)
-                if not secrets.compare_digest(self.headers.get("X-Threadline-Token", "").encode(), self.server.token.encode()):
+                if not secrets.compare_digest(self.headers.get("X-Threadline-Token", "").encode(), self.session.token.encode()):
                     raise RequestError("Reload the workspace tab to reconnect.", 403)
                 if method == "POST" and self.headers.get("Origin") not in (None, f"http://{host}"):
                     raise RequestError("Use the SeeTheVibe workspace tab.", 403)
@@ -105,13 +123,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": "The workspace file could not be accessed."})
 
     def api(self, method, route, query):
-        workspace, agent, runtime = self.server.workspace, self.server.agent, self.server.runtime
-        trial = self.server.trial
+        workspace, agent, runtime = self.session.workspace, self.session.agent, self.session.runtime
+        trial = self.session.trial
         if trial:
             if method == "POST" and route == "/api/trial":
                 return trial.advance(self.read_json())
             if method == "POST" and route == "/api/log":
-                return self.server.study.append(self.read_json())
+                return self.session.study.append(self.read_json())
             if trial.state["phase"] != "task":
                 if method == "GET" and route == "/api/workspace":
                     return dict(name=trial.name, trial=trial.public(), replay=False)
@@ -119,9 +137,9 @@ class Handler(BaseHTTPRequestHandler):
             if trial.baseline and (method != "GET" or route not in ("/api/workspace", "/api/graph")):
                 raise RequestError("이 과제에서는 정적 지도만 사용할 수 있어요.", 403)
         example = None
-        if self.server.examples:
+        if self.session.examples:
             name = trial.name if trial else self.headers.get("X-SeeTheVibe-Example", CLASSIFIERS[0])
-            example = self.server.examples.get(name)
+            example = self.session.examples.get(name)
             if not example:
                 raise RequestError("등록되지 않은 예제입니다.", 404)
             workspace = example.workspace
@@ -139,11 +157,12 @@ class Handler(BaseHTTPRequestHandler):
                 if route == "/api/workspace":
                     return dict(name=workspace.root.name, analysis=str(workspace.analysis_path),
                                 trial=trial.public() if trial else None,
-                                examples=list(self.server.examples or {}), task=example.task if example else None,
+                                examples=list(self.session.examples or {}), task=example.task if example else None,
+                                review=example.review if example else None,
                                 description=analysis.description, initial=analysis.initial,
                                 fileCount=len(analysis.files), generatedAt=analysis.generated_at,
                                 mode=agent.mode, model=agent.model if agent.key else "Local demo",
-                                replay=bool(runtime), studyLog=bool(self.server.study), studyMessages=bool(self.server.study and self.server.study.messages))
+                                replay=bool(runtime), studyLog=bool(self.session.study), studyMessages=bool(self.session.study and self.session.study.messages))
                 if route == "/api/graph":
                     scope = query.get("scope", ["root"])[0]
                     level = query.get("level", ["components"])[0]
@@ -171,8 +190,8 @@ class Handler(BaseHTTPRequestHandler):
                 return workspace.apply(body.get("id"))
             if route == "/api/trace/run":
                 return runtime.record()
-            if route == "/api/log" and self.server.study:
-                return self.server.study.append(body)
+            if route == "/api/log" and self.session.study:
+                return self.session.study.append(body)
         raise RequestError("Unknown workspace operation.", 404)
 
     def read_json(self):
@@ -191,7 +210,7 @@ class Handler(BaseHTTPRequestHandler):
             file = DIST / "index.html"
             if not file.is_file():
                 raise RequestError("Run npm --prefix web run build from the project folder first.", 503)
-            data = file.read_text(encoding="utf-8").replace("__THREADLINE_TOKEN__", self.server.token).encode("utf-8")
+            data = file.read_text(encoding="utf-8").replace("__THREADLINE_TOKEN__", self.session.token).encode("utf-8")
             mime = "text/html; charset=utf-8"
         elif route.startswith("/assets/"):
             file = DIST / "assets" / Path(unquote(route)).name

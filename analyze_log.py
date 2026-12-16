@@ -84,12 +84,13 @@ def trial_rows(directory):
         events = [event for log in (path.parent / "logs").glob("*.jsonl") for event in read(log)]
         yield dict(
             code=state["participant"] + "-" + state["task"], participant=state["participant"], task=state["task"],
-            condition=state["condition"], survey=state["survey"], agent=state["agent"], phase=state["phase"],
+            condition=state["condition"], scenario=state.get("scenario", "legacy"), survey=state["survey"], agent=state["agent"], phase=state["phase"],
             q1_before=before, q2_tracing=after.get("tracing"), q3_interface=after.get("interface"),
             q4_obstacle=obstacle, q5_after=post, change=post - before if before and post else None,
             elapsed_s=elapsed, replay_opened=any(e["type"] == "run-mode" and e.get("shown") for e in events),
             runs_recorded=sum(e["type"] == "record" for e in events),
             replay_steps=sum(e["type"] == "step" for e in events),
+            input_comparisons=sum(e["type"] == "input-comparison" for e in events),
         )
 
 
