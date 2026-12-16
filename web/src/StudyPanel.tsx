@@ -13,7 +13,7 @@ const goals = {
   B: '검증 정확도가 처음 95% 이상이 되면 해당 회차 번호를 출력하고 학습을 멈추세요.',
 }
 
-function TaskTimer({ started, duration = 240 }: { started: string; duration?: number }) {
+export function TaskTimer({ started, duration = 240 }: { started: string; duration?: number }) {
   const end = Date.parse(started) + duration * 1000
   const remaining = () => Math.min(duration, Math.max(0, Math.ceil((end - Date.now()) / 1000)))
   const [seconds, setSeconds] = useState(remaining)
@@ -219,7 +219,9 @@ export function StudyBar({ info, trial, busy, dirty }: { info: WorkspaceInfo; tr
     </Modal>}
     {dialog === 'finish' && <Modal title="과제를 마칠까요?" onClose={close}>
       <div className="task-notes">{dirty ? '화면에 저장하지 않은 수정 사항이 있습니다. 먼저 저장하거나 닫아 주세요.' :
-        '사용 후 설문으로 넘어가면 이 화면에서 과제 작업을 계속할 수 없습니다. 편집기에서 변경한 내용을 저장했는지 확인하세요.'}
+        trial.condition === 'baseline' && info.review
+          ? 'VS Code에서 수정한 파일을 저장했는지 확인하세요. 시간이 남았다면 같은 명령으로 다시 실행해 보세요. 설문으로 넘어가면 이 과제로 돌아올 수 없습니다.'
+          : '사용 후 설문으로 넘어가면 이 화면에서 과제 작업을 계속할 수 없습니다. 편집기에서 변경한 내용을 저장했는지 확인하세요.'}
         {!dirty && info.review && <div className="trial-goal"><strong>잠깐 생각해 보기 · 선택</strong>{info.review.reflect}</div>}
         {error && <p role="alert">{error}</p>}
       </div>

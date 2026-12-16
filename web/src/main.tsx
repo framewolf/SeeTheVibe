@@ -14,6 +14,7 @@ import { QuickStart, hasSeenOnboarding, rememberOnboarding } from './QuickStart'
 import { startStudy, track } from './log'
 import { StudyBar, Survey } from './StudyPanel'
 import { ReviewTools, type ReviewView } from './ReviewTools'
+import { BaselineGuide } from './BaselineGuide'
 import { indexRun, overlayAt } from './runOverlay'
 import { RunPanel } from './RunPanel'
 import { StepGuide } from './StepGuide'
@@ -527,6 +528,8 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
           onStep={setStep} onRecord={() => void recordRun()} onAttach={item => attach(example ? { ...item, program } : item)}
           onShowEverywhere={() => navigate({ scope: 'root', level: 'files' })} />}
       </GraphPanel>
+      {baseline && info.trial && info.review && <BaselineGuide trial={info.trial} brief={info.review}
+        onFiles={() => navigate({ scope: 'root', level: 'files' })} />}
       {layout === 'editor' && <PaneDivider left="map" right="source" label="Resize Architecture and Source"
         onResize={resizePanes} onResizing={setResizing} />}
       {hasSource && <Suspense fallback={<section id="workspace-source" className="panel source-panel" aria-label="Source editor"><div className="empty-source" role="status">Loading editor…</div></section>}>

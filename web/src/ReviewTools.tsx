@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, ArrowUpRight, Bot, Check, ChevronRight, ClipboardList, Copy, Play, RotateCw, ScanSearch } from 'lucide-react'
 import { Modal } from './Modal'
+import { BaselineBrief } from './BaselineGuide'
 import { track } from './log'
 import type { InputBatch, ReviewBrief, Run, WorkspaceInfo } from './types'
 import './review.css'
@@ -105,9 +106,6 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
   const trial = info.trial
   const project = trial ? `${trial.code} · ${info.name}` : `미리보기 · ${brief.task === 'A' ? '센서 데이터' : '손글씨 이미지'}`
   const baseline = trial?.condition === 'baseline'
-  const terminalStep = trial?.trainCommand
-    ? '실행 명령을 복사해 터미널에서 실행하세요. 출력문이나 디버거를 써도 됩니다.'
-    : <>작업 폴더에서 <code>python train.py</code>를 실행하세요. 필요하면 출력문이나 디버거를 사용하세요.</>
   const report = view === 'report' && run?.available
   const close = () => onView(null)
   const blocked = busy || dirty || !run?.canRun
@@ -132,7 +130,8 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
         {record}
       </>}
     </div>
-    {view && <Modal className="review-dialog" title={report ? '실행 기록 · 모델 입력 비교' : 'Agent 변경 검토'} onClose={close}>
+    {view && baseline && <BaselineBrief trial={trial} brief={brief} name={info.name} onClose={close} />}
+    {view && !baseline && <Modal className="review-dialog" title={report ? '실행 기록 · 모델 입력 비교' : 'Agent 변경 검토'} onClose={close}>
       <div className="review-content">
         <div className="review-kicker">{!trial && !report ? select : <strong>{project}</strong>}
           <span>{trial ? (trial.taskSeconds === 210 ? '검토 3분 30초' : '검토 4분') : '진행자 미리보기'} · 학습 1회</span></div>
@@ -146,21 +145,20 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
           <div className="review-memo"><strong><Bot size={18} />Agent 작업 메모 <small>실험용 시나리오</small></strong><p>{brief.memo}</p></div>
           <ol className="review-steps">
             <li><b>예상하기</b><span>{brief.question}</span></li>
-            <li><b>확인하기</b><span>{baseline ? terminalStep : '입력 추적하기를 눌러 실제 데이터와 모델 호출을 확인하세요.'}</span></li>
+            <li><b>확인하기</b><span>입력 추적하기를 눌러 실제 데이터와 모델 호출을 확인하세요.</span></li>
             <li><b>다시 검증하기</b><span>원인이 된 부분을 고치고 저장한 뒤 다시 실행하세요. 데이터 분할과 배치 크기는 유지하세요.</span></li>
           </ol>
           <details><summary>막혔을 때 볼 힌트</summary>{brief.hint}</details>
           {trial?.folder && <CopyField title="내 작업 폴더" label="경로 복사" value={trial.folder} />}
-          {trial?.trainCommand && <CopyField title="터미널에서 학습 실행" label="실행 명령 복사" value={trial.trainCommand} />}
-          {!baseline && <small>{info.mode === 'demo' ? '채팅은 예시 답변을 제공합니다. 실행값은 실제 코드에서 기록합니다.' :
-            '채팅 시 질문, 첨부 코드와 실행 정보, 최근 대화가 OpenAI로 전송됩니다.'}</small>}
+          <small>{info.mode === 'demo' ? '채팅은 예시 답변을 제공합니다. 실행값은 실제 코드에서 기록합니다.' :
+            '채팅 시 질문, 첨부 코드와 실행 정보, 최근 대화가 OpenAI로 전송됩니다.'}</small>
         </>}
         {error && <p className="review-alert" role="alert">{error}</p>}
       </div>
       <div className="modal-actions">
         <button className="button subtle" onClick={close}>{report ? '기록으로 돌아가기' : '지도로 살펴보기'}</button>
         {report && run.inputs ? <button className="button primary" onClick={() => onJump(run.inputs!.loader)}>배치 구성 코드 보기 <ArrowRight size={15} /></button>
-          : !baseline && record}
+          : record}
       </div>
     </Modal>}
   </>

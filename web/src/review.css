@@ -21,10 +21,6 @@
 .review-content details { font-size: 13px; color: var(--muted); margin-block: 12px; }
 .review-content summary { cursor: pointer; color: var(--violet-ink); font-weight: 600; }
 .review-content .trial-path { border-top: 1px solid var(--line); padding-block: 12px 8px; font-size: 12px; }
-.static-study .review-content { padding-block: 14px; }
-.static-study .review-content h2 { margin-top: 8px; }
-.static-study .review-steps { gap: 7px; margin-block: 12px; }
-.static-study .review-content .trial-path { padding-block: 8px 4px; }
 .review-content code { font-family: var(--code-font); user-select: all; font-size: 12px; }
 .review-path { margin: 16px 0 10px; gap: 5px; }
 .review-path button, .review-ranges button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 6px; font-size: 13px; background: white; border: 1px solid var(--line); border-radius: 8px; padding: 8px 4px; color: #544b6c; font-weight: 600; }
