@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, ClipboardList, Clock3, Copy, ExternalLink
 import Markdown from 'react-markdown'
 import { api } from './api'
 import { Modal } from './Modal'
+import { StudyReader } from './StudyReader'
 import type { Trial, WorkspaceInfo } from './types'
 import './study.css'
 
@@ -12,8 +13,7 @@ const goals = {
   B: '검증 정확도가 처음 95% 이상이 되면 해당 회차 번호를 출력하고 학습을 멈추세요.',
 }
 
-function TaskTimer({ started }: { started: string }) {
-  const duration = 4 * 60
+function TaskTimer({ started, duration = 240 }: { started: string; duration?: number }) {
   const end = Date.parse(started) + duration * 1000
   const remaining = () => Math.min(duration, Math.max(0, Math.ceil((end - Date.now()) / 1000)))
   const [seconds, setSeconds] = useState(remaining)
@@ -26,7 +26,7 @@ function TaskTimer({ started }: { started: string }) {
       document.removeEventListener('visibilitychange', tick)
     }
   }, [end])
-  return <span className={`trial-clock${seconds <= 30 ? ' ending' : ''}`} title="탐색과 구현에 4분을 권장합니다. 시간이 지나도 자동으로 제출되지 않습니다.">
+  return <span className={`trial-clock${seconds <= 30 ? ' ending' : ''}`} title="시간이 끝나면 저장 후 설문으로 이동하세요. 자동으로 제출되지 않습니다.">
     <Clock3 size={14} aria-hidden />
     {seconds ? <span role="timer" aria-label="남은 작업 시간">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
       : <span role="status">저장 후 설문으로</span>}
@@ -83,10 +83,13 @@ const projectFiles = [
   ['config.py', '실행 설정'], ['utils.py', '공통 함수'],
 ]
 
-function ProjectIntro({ name, trial, onNext }: { name: string; trial: Trial; onNext: () => void }) {
+function ProjectIntro({ name, trial, onNext, pending, error }: {
+  name: string; trial: Trial; onNext: () => void; pending?: boolean; error?: string
+}) {
   const example = examples[trial.task]
+  const ready = trial.phase === 'ready'
   return <article className="project-intro">
-    <header><b>{trial.code}</b><span>예제 {trial.task} 소개</span><span className="survey-duration">약 15초</span></header>
+    <header><b>{trial.code}</b><span>예제 {trial.task} 소개</span><span className="survey-duration">{ready ? '아직 시작 전' : '예제 요약'}</span></header>
     <h1>{example.title}</h1>
     <div className="project-repo"><FolderGit2 size={17} aria-hidden />
       <code>comibear/<strong>{name}</strong></code><span>실험용 사본</span>
@@ -101,9 +104,11 @@ function ProjectIntro({ name, trial, onNext }: { name: string; trial: Trial; onN
     <ul className="project-files">
       {projectFiles.map(([file, role]) => <li key={file}><FileCode2 size={15} aria-hidden /><code>{file}</code><span>{role}</span></li>)}
     </ul>
+    {error && <p role="alert">{error}</p>}
     <footer>
-      <span>다음 화면에서 지금의 이해도를 묻습니다.<br />사전 설문을 마치면 과제가 열리고 4분 타이머가 시작됩니다.</span>
-      <button className="button primary" onClick={onNext}>사전 설문으로 <ArrowRight size={16} /></button>
+      {ready ? <span>README와 코드를 1분 동안 자유롭게 살펴보세요.<br />시간이 끝나면 사전 설문으로 자동 이동합니다.</span>
+        : <span>다음 화면에서 지금의 이해도를 묻습니다.<br />사전 설문을 마치면 과제 타이머가 시작됩니다.</span>}
+      <button className="button primary" disabled={pending} onClick={onNext}>{ready ? '1분 탐색 시작' : '사전 설문으로'} <ArrowRight size={16} /></button>
     </footer>
   </article>
 }
@@ -111,12 +116,16 @@ function ProjectIntro({ name, trial, onNext }: { name: string; trial: Trial; onN
 export function Survey({ trial, name }: { trial: Trial; name: string }) {
   const { questions: q, phase, code, task, link } = trial
   const before = phase === 'before'
-  const [intro, setIntro] = useState(before)
+  const [intro, setIntro] = useState(before && !trial.exploreSeconds)
   const showIntro = (visible: boolean) => {
     setIntro(visible)
     window.scrollTo(0, 0)
   }
   const { pending, error, advance } = useAdvance(phase)
+  if (phase === 'ready') return <main className="survey-page before">
+    <ProjectIntro trial={trial} name={name} pending={pending} error={error} onNext={() => void advance()} />
+  </main>
+  if (phase === 'explore' && trial.reading) return <StudyReader code={code} name={name} reading={trial.reading} />
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (link) { void advance({ submitted: true }); return }
@@ -135,14 +144,16 @@ export function Survey({ trial, name }: { trial: Trial; name: string }) {
       {phase === 'done' ? <>
         <h1>과제 {task}의 응답을 마쳤습니다.</h1>
         {trial.nextTask || trial.nextPort ? <>
-          <p>A 작업 폴더를 닫고 다음 과제를 시작해 주세요. B에서도 설문을 포함해 약 5분 30초가 걸립니다.</p>
+          <p>A 작업 폴더를 닫고 다음 과제를 시작해 주세요. B에서도 설문을 포함해 약 {trial.exploreSeconds ? '5분 45초' : '5분 30초'}가 걸립니다.</p>
           <a className="button primary" href={trial.nextTask ? '/B/' : `http://127.0.0.1:${trial.nextPort}/`} rel="noreferrer">B 예제 소개로 <ArrowRight size={16} /></a>
         </> : <p>{task === 'A' ? '진행자에게 완료를 알리고 다음 과제 안내를 기다려 주세요.' : '참여해 주셔서 감사합니다. 진행자에게 완료를 알려 주세요.'}</p>}
       </> : <>
         <h1>{before ? '사용 전 이해도' : '사용 후 경험'}</h1>
         {before ? <>
-          <p>예제 소개를 읽고, 코드를 열기 전인 지금 설명할 수 있는 정도에 답해 주세요.</p>
-          <button className="text-button" disabled={pending} onClick={() => showIntro(true)}><ArrowLeft size={15} />예제 다시 보기</button>
+          <p>{trial.exploreSeconds
+            ? '방금 읽은 README와 코드를 바탕으로 지금 설명할 수 있는 정도에 답해 주세요. 설문을 마치면 3분 30초 동안 과제를 진행합니다.'
+            : '예제 소개를 읽고, 코드를 열기 전인 지금 설명할 수 있는 정도에 답해 주세요.'}</p>
+          <button className="text-button" disabled={pending} onClick={() => showIntro(true)}><ArrowLeft size={15} />예제 요약 다시 보기</button>
           {!trial.review && <div className="trial-goal"><strong>이번 과제 · 4분</strong>{goals[task]}</div>}
         </> : <p>작업을 마치지 못했어도 방금 사용한 화면을 기준으로 답해 주세요.</p>}
         <form onSubmit={submit}>
@@ -187,7 +198,7 @@ export function StudyBar({ info, trial, busy, dirty }: { info: WorkspaceInfo; tr
       <span className="trial-name">{info.name}</span>
       <button className="button subtle" onClick={() => setDialog('task')}><ClipboardList size={14} />과제 보기</button>
     </>}
-    {trial.started && <TaskTimer started={trial.started} />}
+    {trial.started && <TaskTimer started={trial.started} duration={trial.taskSeconds} />}
     <button className="button primary" disabled={busy} onClick={() => setDialog('finish')}>과제 마치기</button>
     {dialog === 'task' && <Modal title={trial.code + ' · 과제 안내'} className="example-dialog" onClose={close}>
       <div className="task-notes">

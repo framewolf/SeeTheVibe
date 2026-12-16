@@ -1,0 +1,52 @@
+.study-reader {
+  display: flex; flex-direction: column; height: 100dvh; min-height: 390px; max-width: 1340px;
+  margin: auto; padding: 20px clamp(16px, 4vw, 50px) 28px; word-break: keep-all;
+}
+.study-reader header, .study-reader header div, .reading-bar, .reading-bar span, .reading-guide,
+.reading-workspace nav button { display: flex; align-items: center; gap: 9px; }
+.study-reader header { justify-content: space-between; font-size: 15px; }
+.study-reader .trial-code { font-size: 13px; background: white; border-radius: 7px; padding: 4px 9px; margin-right: 5px; }
+.study-reader .trial-clock { font-size: 18px; }
+.reading-guide { margin: 17px 0 13px; color: #59546d; font-size: 14px; gap: 16px; }
+.reading-guide h1 { font-size: 22px; color: var(--ink); margin: 0; letter-spacing: -.5px; white-space: nowrap; }
+.reading-workspace {
+  flex: 1; min-height: 0; display: grid; grid-template-columns: 215px minmax(0, 1fr);
+  border: 1px solid #dedce9; border-radius: 14px; background: white; overflow: hidden;
+}
+.reading-workspace nav { padding: 18px 12px; border-right: 1px solid var(--line); overflow: auto; background: #fbfaff; }
+.reading-workspace h2 { margin: 0 9px 15px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.reading-workspace nav button {
+  width: 100%; padding: 10px; margin-bottom: 3px; font: 14px var(--code-font); border: 0; border-radius: 7px;
+  color: #514b67; background: transparent;
+}
+.reading-workspace nav button:hover { background: #f3f1fa; }
+.reading-workspace nav button[aria-pressed=true] { color: var(--violet-ink); background: #ede8fc; font-weight: 650; }
+.reading-workspace section { min-height: 0; display: flex; flex-direction: column; }
+.reading-bar { justify-content: space-between; padding: 13px 22px; border-bottom: 1px solid var(--line); }
+.reading-bar strong { font: 600 14px var(--code-font); }
+.reading-bar span { color: var(--muted); gap: 6px; }
+.reading-bar select { display: none; }
+.reading-file { flex: 1; min-height: 0; overflow: auto; }
+.reading-file .source-excerpt { height: 100%; }
+.reading-file .cm-editor { font-size: 14px; }
+.reading-file .markdown { max-width: 860px; padding: 22px 32px 32px; line-height: 1.8; font-size: 15px; }
+.reading-file .markdown h1 { font-size: 24px; margin-top: 0; }
+.reading-file .markdown h2 { font-size: 17px; margin-top: 20px; }
+.reading-file .markdown li { margin: 5px 0; }
+.reading-file pre { white-space: pre-wrap; padding: 0 15px; }
+@media (max-width: 760px) {
+  .study-reader { padding: 12px; }
+  .study-reader header, .study-reader header div { font-size: 12px; gap: 4px; }
+  .study-reader header div svg, .reading-workspace nav, .reading-bar strong { display: none; }
+  .study-reader header strong { overflow-wrap: anywhere; }
+  .study-reader .trial-clock { font-size: 15px; }
+  .reading-guide { display: block; font-size: 13px; margin: 12px 0; }
+  .reading-guide h1 { font-size: 18px; margin-bottom: 3px; }
+  .reading-workspace { display: flex; flex-direction: column; }
+  .reading-workspace section { flex: 1; }
+  .reading-bar { padding: 9px 13px; }
+  .reading-bar select { display: block; font: 600 14px var(--code-font); border: 1px solid var(--line); border-radius: 6px; padding: 6px; color: var(--violet-ink); background: white; }
+  .reading-file .markdown { padding: 15px; font-size: 14px; }
+  .reading-file .markdown h1 { font-size: 20px; }
+  .reading-file .cm-editor { font-size: 12px; }
+}

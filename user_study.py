@@ -1,7 +1,7 @@
 """Run both assigned classifier tasks in sequence, or rehearse one task."""
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -13,19 +13,21 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from agent import Agent
 from server import APP_DIR, CLASSIFIERS, DIST, ClassifierExample, Server, Session
-from review import BRIEFS, SCENARIO, prepare_review
+from review import BRIEFS, READING_FILES, SCENARIO, prepare_review
 from study import StudyLog
 from workspace import RequestError
 
 DATA = APP_DIR / "study-data"
 TASKS = {"A": CLASSIFIERS[0], "B": CLASSIFIERS[1]}
 PARTICIPANTS = [f"P{n:02d}" for n in range(11)]  # P00 is reserved for rehearsal.
-PHASES = ("before", "task", "after", "done")
+PHASES = ("ready", "explore", "before", "task", "after", "done")
+EXPLORE_SECONDS = 60
+TASK_SECONDS = 210
 FORM = APP_DIR / "user-study" / "CreateStudyForm.gs"
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
 def condition(participant, task):
@@ -96,8 +98,9 @@ class Trial:
             self.folder.mkdir(parents=True)
             checkout(self.name, self.root, version)
             prepare_review(self.root, task)
-            self.save(dict(**settings, revision=version, phase="before", scenario=SCENARIO, created=now()))
-        self.review = BRIEFS[task] if self.state.get("scenario") == SCENARIO else None
+            self.save(dict(**settings, revision=version, phase="ready", scenario=SCENARIO, created=now()))
+        self.timed_reading = self.state.get("scenario") == SCENARIO
+        self.review = BRIEFS[task] if self.timed_reading or self.state.get("scenario") == "agent-review-v1" else None
         if not self.review:  # Keep the original questions when resuming a pre-review study.
             self.questions.update(
                 title="코드 탐색과 기능 구현 경험 설문",
@@ -112,9 +115,22 @@ class Trial:
         self.state = state
 
     def public(self):
-        state = self.state
+        with self.lock:
+            # Only the reading window expires automatically. A reload or resume
+            # uses its original deadline, even if the browser clock is different.
+            reading = None
+            if self.state["phase"] == "explore":
+                left = datetime.fromisoformat(self.state["exploreEnds"]) - datetime.now(timezone.utc)
+                if left.total_seconds() <= 0:
+                    self.save({**self.state, "phase": "before"})
+                else:
+                    reading = dict(remainingMs=round(left.total_seconds() * 1000),
+                                   files={name: (self.root / name).read_text(encoding="utf-8") for name in READING_FILES})
+            state = self.state
         phase = state["phase"]
         return dict(**self.labels, phase=phase, code=self.code, questions=self.questions,
+                    reading=reading, taskSeconds=TASK_SECONDS if self.timed_reading else 240,
+                    exploreSeconds=EXPLORE_SECONDS if self.timed_reading else None,
                     started=state.get("started"), review=bool(self.review),
                     nextTask=self.paired and phase == "done" and self.labels["task"] == "A",
                     folder=str(self.root) if phase == "task" else None, link=self.links.get(phase))
@@ -122,10 +138,14 @@ class Trial:
     def advance(self, body):
         with self.lock:
             phase = self.state["phase"]
-            if phase == "done" or body.get("phase") != phase:
+            if phase in ("explore", "done") or body.get("phase") != phase:
                 raise RequestError("진행 단계가 바뀌었어요. 새로고침해 주세요.", 409)
             updates = {}
-            if phase == "task":
+            if phase == "ready":
+                start = datetime.now(timezone.utc)
+                updates["exploreStarted"] = start.isoformat()
+                updates["exploreEnds"] = (start + timedelta(seconds=EXPLORE_SECONDS)).isoformat()
+            elif phase == "task":
                 updates["finished"] = now()
             elif self.links:
                 if body.get("submitted") is not True:

@@ -18,7 +18,9 @@ export type Graph = GraphLocation & {
 }
 export type Trial = {
   code: string; participant: string; task: 'A' | 'B'; condition: 'baseline' | 'ours'
-  phase: 'before' | 'task' | 'after' | 'done'; link?: string; folder?: string
+  phase: 'ready' | 'explore' | 'before' | 'task' | 'after' | 'done'; link?: string; folder?: string
+  exploreSeconds?: number; taskSeconds?: number
+  reading?: { remainingMs: number; files: Record<string, string> }
   started?: string | null; nextPort?: number | null; nextTask?: boolean; review?: boolean
   questions: { title: string; understanding: string; tracing: string; interface: string; obstacle: string;
     hint: string; ratings: string[]; notTried: string }

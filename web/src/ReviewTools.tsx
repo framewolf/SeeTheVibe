@@ -132,7 +132,7 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
     {view && <Modal className="review-dialog" title={report ? '실행 기록 · 모델 입력 비교' : 'Agent 변경 검토'} onClose={close}>
       <div className="review-content">
         <div className="review-kicker">{!trial && !report ? select : <strong>{project}</strong>}
-          <span>{trial ? '검토 4분' : '진행자 미리보기'} · 학습 1회</span></div>
+          <span>{trial ? (trial.taskSeconds === 210 ? '검토 3분 30초' : '검토 4분') : '진행자 미리보기'} · 학습 1회</span></div>
         <h2>{brief.title}</h2>
         <p>{brief.goal}</p>
         {report ? <>

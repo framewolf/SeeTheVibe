@@ -5,7 +5,39 @@ from pathlib import Path
 
 from indexer import Index
 
-SCENARIO = "agent-review-v1"
+SCENARIO = "agent-review-v2"
+READING_FILES = ("README.md", "train.py", "data.py", "model.py", "utils.py", "config.py", "evaluate.py")
+DESCRIPTIONS = {
+    "A": "기계 한 대에서 측정한 센서값 20개로 기계의 상태를 예측합니다. "
+         "가상 기계 400대의 데이터를 사용하며, 다층 신경망(`MLP`)이 정상, 경미한 고장, 심각한 고장을 구분합니다.",
+    "B": "손으로 쓴 숫자 한 글자를 8 × 8 픽셀 흑백 이미지로 받아 0부터 9까지의 숫자를 구분합니다. "
+         "scikit-learn에 포함된 손글씨 이미지 1,797장 중 일부로 합성곱 신경망(`SmallCNN`)을 학습합니다.",
+}
+
+
+def project_readme(name, task):
+    """Shared participant README. Only TASK.md contains the agent's brief."""
+    return f"""# {name}
+
+{DESCRIPTIONS[task]}
+
+## 학습과 평가
+
+학습 데이터로 모델을 훈련하고 검증 데이터로 성능을 확인합니다.
+학습이 끝나면 `checkpoints/last.pt`에 모델을, `checkpoints/history.json`에 손실과 정확도를 저장합니다.
+저장한 모델은 별도의 테스트 데이터로 평가할 수 있습니다.
+
+## 주요 파일
+
+- `train.py` — 학습을 시작하고 결과를 저장합니다.
+- `data.py` — 데이터를 준비하고 학습, 검증, 테스트용으로 나눕니다.
+- `model.py` — 신경망 구조와 예측 과정을 정의합니다.
+- `utils.py` — 한 회차의 학습과 검증에서 쓰는 함수를 모아 둡니다.
+- `config.py` — 학습에 사용하는 기본 설정을 관리합니다.
+- `evaluate.py` — 저장한 모델의 테스트 결과를 출력합니다.
+"""
+
+
 BRIEFS = {
     "A": dict(
         task="A", title="검증 데이터가 모두 도착했을까?",
@@ -61,7 +93,7 @@ def make_loader(name, x, y, cfg):
              "어떤 값이 달라졌는지 설명해 보세요. 데이터 분할과 배치 크기는 유지하세요.\n\n"
              "터미널에서는 `python train.py`를 실행합니다.\n")
     (root / "TASK.md").write_text(notes, encoding="utf-8")
-    (root / "README.md").write_text(notes, encoding="utf-8")
+    (root / "README.md").write_text(project_readme(root.name, task), encoding="utf-8")
     spec = json.loads((root / "components.json").read_text(encoding="utf-8"))
     spec["description"] = brief["goal"]
     (root / "components.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
