@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, ArrowUpRight, Bot, Check, ChevronRight, ClipboardList, Copy, Play, RotateCw, ScanSearch } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, ClipboardList, Copy, Play, RotateCw, ScanSearch } from 'lucide-react'
 import { Modal } from './Modal'
 import { BaselineBrief } from './BaselineGuide'
+import { issues, ReviewBriefing } from './ReviewBriefing'
 import { track } from './log'
 import type { InputBatch, ReviewBrief, Run, WorkspaceInfo } from './types'
 import './review.css'
@@ -48,11 +49,15 @@ function Pixels({ img, label, maximum }: { img?: string; label: string; maximum?
 function inputMismatch(sensor: boolean, train: InputBatch, val: InputBatch) {
   const gap = Math.abs(val.available - val.received)
   if (sensor) {
-    if (gap) return `준비한 건수와 모델이 받은 건수가 ${gap}건 달라요.`
+    if (val.received < val.available) return `검증 데이터 ${val.available}건 중 ${val.received}건만 모델에 전달돼 ${gap}건이 검증에서 빠졌어요.`
+    if (gap) return `모델이 준비한 검증 데이터보다 ${gap}건 더 받았어요. 중복 입력을 확인하세요.`
     if (val.received !== 80) return '검증 데이터가 목표인 80건과 달라요.'
     return ''
   }
-  if (val.maximum !== val.sourceMax) return '분할 직후와 모델 입력의 밝기 범위가 달라요.'
+  if (val.maximum !== undefined && val.sourceMax !== undefined && val.maximum !== val.sourceMax) {
+    const change = val.maximum < val.sourceMax ? '낮아졌어요' : '높아졌어요'
+    return `검증 이미지의 픽셀 최댓값이 ${change}. 분할 직후 ${val.sourceMax} → 모델 입력 ${val.maximum}`
+  }
   if ([train, val].some(b => b.minimum !== 0 || b.maximum !== 1)) return '학습과 검증 입력의 범위가 모두 0~1인지 확인하세요.'
   if (gap) return '일부 검증 이미지가 빠지거나 중복됐는지 확인하세요.'
   return ''
@@ -97,7 +102,7 @@ function InputReport({ brief, run, onJump }: Pick<Props, 'brief' | 'onJump'> & {
     <div className={`review-finding${same ? ' match' : ''}`}>
       <strong>{finding || (sensor ? '준비한 건수와 전달된 건수가 같아요.' : '검증 입력의 밝기 범위가 유지됐어요.')}</strong>
       {first && <span>{sensor ? '검증 입력' : '검증 최댓값'} · 첫 실행 {metric(first)} → 이번 실행 {metric(val)}</span>}
-      <span>{same ? '어떤 코드가 이 값에 영향을 줬는지 한 문장으로 설명해 보세요.' : '두 단계 사이에서 데이터를 묶는 코드를 살펴보세요.'}</span>
+      <span>{same ? '어떤 코드가 이 값에 영향을 줬는지 한 문장으로 설명해 보세요.' : issues[brief.task].check}</span>
     </div>
   </>
 }
@@ -142,11 +147,11 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
           <InputReport brief={brief} run={run} onJump={onJump} />
           {!trial && run.firstInputs && <details><summary>다른 입력이라면?</summary>{brief.reflect}</details>}
         </> : <>
-          <div className="review-memo"><strong><Bot size={18} />Agent 작업 메모 <small>실험용 시나리오</small></strong><p>{brief.memo}</p></div>
+          <ReviewBriefing brief={brief} />
           <ol className="review-steps">
-            <li><b>예상하기</b><span>{brief.question}</span></li>
+            <li><b>예상하기</b><span>{issues[brief.task].question}</span></li>
             <li><b>확인하기</b><span>입력 추적하기를 눌러 실제 데이터와 모델 호출을 확인하세요.</span></li>
-            <li><b>다시 검증하기</b><span>원인이 된 부분을 고치고 저장한 뒤 다시 실행하세요. 데이터 분할과 배치 크기는 유지하세요.</span></li>
+            <li><b>다시 검증하기</b><span>분할과 배치 크기는 유지하고 수정 후 저장해 다시 실행하세요. {issues[brief.task].check}</span></li>
           </ol>
           <details><summary>막혔을 때 볼 힌트</summary>{brief.hint}</details>
           {trial?.folder && <CopyField title="내 작업 폴더" label="경로 복사" value={trial.folder} />}

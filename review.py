@@ -38,12 +38,13 @@ def project_readme(name, task):
 """
 
 
+ISSUES = json.loads((Path(__file__).parent / "user-study" / "review-issues.json").read_text(encoding="utf-8"))
 BRIEFS = {
     "A": dict(
         task="A", title="검증 데이터가 모두 도착했을까?",
         goal="센서 검증 데이터 80건을 한 건도 빠짐없이 모델에 전달하세요.",
         memo="입력 크기가 일정하도록 배치 구성을 정리했습니다. 검증 데이터는 80건으로 유지했습니다.",
-        question="준비한 건수와 모델이 실제로 받은 건수는 같을까요?",
+        question=ISSUES["A"]["question"],
         reflect="검증 데이터가 81건이고 한 묶음이 64건이라면, 수정 전후에 모델은 각각 몇 건을 받을까요?",
         hint="배치는 모델에 한 번에 보내는 묶음입니다. 검증 때마다 들어간 묶음의 크기를 더해 보세요.",
     ),
@@ -51,7 +52,7 @@ BRIEFS = {
         task="B", title="검증 이미지의 밝기가 유지됐을까?",
         goal="손글씨의 밝기를 보존하세요. 학습과 검증 모두 픽셀을 한 번만 0~1 범위로 변환해야 합니다.",
         memo="검증 이미지도 학습 이미지와 같은 밝기 범위로 들어가도록 입력 처리를 정리했습니다.",
-        question="데이터를 나눈 직후와 모델에 넣을 때, 검증 이미지의 가장 밝은 픽셀 값은 같을까요?",
+        question=ISSUES["B"]["question"],
         reflect="분할 직후 값이 0.5인 검증 픽셀은 수정 전후에 각각 어떤 값으로 모델에 들어갈까요?",
         hint="같은 검증 이미지가 이동하는 동안 최댓값이 언제 바뀌는지 살펴보세요. 학습 입력과도 비교해 보세요.",
     ),
@@ -68,6 +69,7 @@ def prepare_review(root, task):
         path.write_text(content.replace(old, new), encoding="utf-8")
 
     brief = BRIEFS[task]
+    issue = ISSUES[task]
     replace("config.py", "epochs: int = " + ("30" if task == "A" else "60"), "epochs: int = 1")
     # A separate call for each split lets Replay show the validation locals, even
     # when the last pass through the original loop processed the test set.
@@ -88,9 +90,11 @@ def make_loader(name, x, y, cfg):
 
     notes = (f"# {task} · {brief['title']}\n\n{brief['goal']}\n\n"
              f"**Agent 작업 메모 · 실험용**\n\n> {brief['memo']}\n\n"
+             f"**보고된 증상 · {issue['title']}**\n\n{issue['symptom']}\n\n"
              f"{brief['question']}\n\n"
              "학습을 한 회 실행해 확인하세요. 원인이 된 입력 처리만 수정하고 저장한 뒤 다시 실행해 "
              "어떤 값이 달라졌는지 설명해 보세요. 데이터 분할과 배치 크기는 유지하세요.\n\n"
+             f"**재검증 기준**\n\n{issue['check']}\n\n"
              "터미널에서는 `python train.py`를 실행합니다.\n")
     (root / "TASK.md").write_text(notes, encoding="utf-8")
     (root / "README.md").write_text(project_readme(root.name, task), encoding="utf-8")

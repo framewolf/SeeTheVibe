@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Bot, Check, ChevronRight, ClipboardList, Copy, FolderOpen, Terminal } from 'lucide-react'
+import { ArrowRight, Check, ChevronRight, ClipboardList, Copy, FolderOpen, Terminal } from 'lucide-react'
 import { Modal } from './Modal'
+import { issues, ReviewBriefing } from './ReviewBriefing'
 import { projectFiles, TaskTimer } from './StudyPanel'
 import type { GraphLocation, ReviewBrief, Trial } from './types'
 import './baseline.css'
@@ -46,8 +47,10 @@ function Overview({ trial, brief }: GuideProps) {
     3: '파일 → 폴더 열기에 경로를 붙여 넣고 관련 파일을 여세요.',
     4: brief.task === 'A'
       ? '모델에 실제로 전달된 검증 건수를 출력해 확인하세요.'
-      : '같은 검증 이미지의 픽셀 범위를 분할 직후와 모델 입력 직전에 비교하세요.',
-    5: '원인을 고쳐 저장하고 같은 명령으로 다시 실행해 전후를 비교하세요.',
+      : '검증 이미지 전체의 픽셀 최댓값을 분할 직후와 모델 입력 직전에 비교하세요.',
+    5: brief.task === 'A'
+      ? '검증 데이터가 빠지는 원인을 고치고 80건 모두 전달되는지 확인하세요.'
+      : '검증 이미지가 어두워지는 원인을 고치고 밝기가 유지되는지 확인하세요.',
     6: '웹으로 돌아와 ‘과제 마치기’를 누르고 사용 후 설문에 답하세요.',
   }
   return <ol className="baseline-steps">
@@ -78,8 +81,8 @@ export function BaselineBrief({ trial, brief, name, initial, onClose }: GuidePro
         {trial.started && <TaskTimer started={trial.started} duration={trial.taskSeconds} />}
       </div>
       <h2>{brief.task === 'A' ? '검증 데이터 80건이 모두 모델에 전달되도록 고치세요.' : '학습과 검증 이미지의 픽셀을 0~1로 한 번만 변환하도록 고치세요.'}</h2>
-      <p className="baseline-lead">웹에서는 코드 구조를 살펴보세요. <b>VS Code에서 학습을 실행</b>하고 Agent의 설명과 다른 동작을 찾아 고치세요.</p>
-      <div className="review-memo"><strong><Bot size={17} />Agent 작업 메모 <small>실험용 시나리오</small></strong><p>{brief.memo}</p></div>
+      <p className="baseline-lead">웹에서 코드 구조를 살펴보고 <b>VS Code에서 증상을 재현하고 수정</b>하세요.</p>
+      <ReviewBriefing brief={brief} />
       <Overview trial={trial} brief={brief} />
       <Resources trial={trial} brief={brief} />
     </div>
@@ -101,10 +104,14 @@ export function BaselineGuide({ trial, brief, location, selectedFile, onNavigate
   const body = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const [step, setStep] = useState<Step>(2)
+  const [measurement, setMeasurement] = useState('')
   const filesOpen = location.level === 'files' && location.scope === 'root'
   const current = step === 1 && location.level !== 'components' ? 2 : step
   const file = projectFiles.find(([path]) => path === selectedFile)
   const sensor = brief.task === 'A'
+  const issue = issues[brief.task]
+  const value = Number(measurement)
+  const hasMeasurement = measurement !== '' && Number.isFinite(value) && value >= 0 && (!sensor || Number.isSafeInteger(value))
 
   function goTo(next: Step) {
     if (next === 1) onNavigate({ scope: 'root', level: 'components' })
@@ -140,17 +147,31 @@ export function BaselineGuide({ trial, brief, location, selectedFile, onNavigate
         </>
       case 4:
         return <>
+          <strong className="baseline-symptom">확인할 증상 · {issue.title}</strong>
           <p>{sensor
-            ? <>첫 줄의 <code>val</code>은 준비한 건수예요. 검증 중 모델 호출 직전에 <code>print</code>로 각 묶음의 크기를 출력해 합계를 확인하세요.</>
-            : <>데이터 분할 직후와 모델 호출 직전에 <code>print</code>로 같은 검증 이미지의 픽셀 최솟값과 최댓값을 출력해 비교하세요.</>}</p>
+            ? <><code>val 80</code>은 준비한 건수예요. 검증 중 모델 호출 직전에 <code>print</code>로 각 묶음의 크기를 출력하세요. 합계가 80건보다 적은가요?</>
+            : <>분할 직후의 검증 픽셀 최댓값을 출력하세요. 모델 호출 직전에도 각 검증 묶음의 최댓값을 출력해 그중 가장 큰 값과 비교하세요.</>}</p>
           <p>저장한 뒤 VS Code의 <b>터미널 → 새 터미널</b>에 {trial.trainCommand ? '복사한 실행 명령을 붙여 넣고' : <><code>python train.py</code>를 입력하고</>} Enter를 누르세요.</p>
           {trial.trainCommand && <CopyAction command value={trial.trainCommand} />}
+          <label className="baseline-measurement">
+            {sensor ? '검증 입력 합계' : '검증 입력 최댓값'} 메모 (선택)
+            <input type="number" min="0" step={sensor ? 1 : 'any'} value={measurement}
+              onChange={event => setMeasurement(event.target.value)} placeholder={sensor ? '건수' : '최댓값'} />
+          </label>
+          {measurement && !hasMeasurement && <small role="alert">{sensor ? '0 이상의 정수로 적어 주세요.' : '0 이상의 숫자로 적어 주세요.'}</small>}
           {nextButton('실제 입력을 확인했어요', 5)}
         </>
       case 5:
         return <>
-          <p>데이터 분할과 배치 크기는 유지하고 입력 처리 오류를 고치세요. 저장 후 같은 명령으로 다시 실행하세요.</p>
-          <p>{sensor ? '검증 묶음의 합계가 80건인지 수정 전 출력과 비교하세요.' : '학습과 검증 이미지가 모두 한 번만 0~1로 변환되는지 수정 전 출력과 비교하세요.'}</p>
+          <div className="baseline-observation">
+            <strong className="baseline-symptom">보고된 증상 · {issue.title}</strong>
+            <p>{issue.symptom}</p>
+            {hasMeasurement && <b>내 메모 · {sensor
+              ? <>검증 입력 {value}건{value < 80 && ` · 목표보다 ${80 - value}건 부족`}</>
+              : <>검증 입력 최댓값 {value}</>}</b>}
+          </div>
+          <p><b>VS Code에서</b> {sensor ? '검증 데이터가 빠지는 지점' : '검증 이미지의 밝기가 바뀌는 지점'}을 찾아 고치세요. 분할과 배치 크기는 유지하세요.</p>
+          <p><b>저장 후 같은 명령으로 재실행하세요.</b> {issue.check}</p>
           {trial.trainCommand && <CopyAction command value={trial.trainCommand} />}
           {nextButton('수정 전후를 비교했어요', 6)}
         </>
