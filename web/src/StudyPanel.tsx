@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowRight, Check, ClipboardList, Clock3, Copy, ExternalLink } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ClipboardList, Clock3, Copy, ExternalLink, FileCode2, FolderGit2 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import { api } from './api'
 import { Modal } from './Modal'
@@ -64,9 +64,58 @@ function Scale({ trial, name, index }: { trial: Trial; name: 'understanding' | '
   </fieldset>
 }
 
-export function Survey({ trial }: { trial: Trial }) {
+const examples = {
+  A: {
+    title: '센서 데이터 분류',
+    summary: '기계의 센서 측정값을 보고 기계가 정상인지, 고장이 있다면 얼마나 심한지 예측합니다.',
+    input: '기계 한 대의 센서값 20개', model: '다층 신경망 (MLP)', output: '정상 · 경미한 고장 · 심각한 고장',
+  },
+  B: {
+    title: '손글씨 숫자 분류',
+    summary: '손으로 쓴 숫자 한 글자를 흑백 이미지로 받아 어떤 숫자인지 예측합니다.',
+    input: '8 × 8 픽셀 흑백 이미지', model: '합성곱 신경망 (CNN)', output: '0부터 9까지의 숫자 중 하나',
+  },
+}
+
+const projectFiles = [
+  ['train.py', '학습 실행'], ['evaluate.py', '모델 평가'],
+  ['data.py', '데이터 준비'], ['model.py', '신경망 정의'],
+  ['config.py', '실행 설정'], ['utils.py', '공통 함수'],
+]
+
+function ProjectIntro({ name, trial, onNext }: { name: string; trial: Trial; onNext: () => void }) {
+  const example = examples[trial.task]
+  return <article className="project-intro">
+    <header><b>{trial.code}</b><span>예제 {trial.task} 소개</span><span className="survey-duration">약 15초</span></header>
+    <h1>{example.title}</h1>
+    <div className="project-repo"><FolderGit2 size={17} aria-hidden />
+      <code>comibear/<strong>{name}</strong></code><span>실험용 사본</span>
+    </div>
+    <p>{example.summary}</p>
+    <dl className="project-io">
+      <div><dt>입력</dt><dd>{example.input}</dd></div>
+      <div><dt>모델</dt><dd>{example.model}</dd></div>
+      <div><dt>예측 결과</dt><dd>{example.output}</dd></div>
+    </dl>
+    <h2>주요 파일</h2>
+    <ul className="project-files">
+      {projectFiles.map(([file, role]) => <li key={file}><FileCode2 size={15} aria-hidden /><code>{file}</code><span>{role}</span></li>)}
+    </ul>
+    <footer>
+      <span>다음 화면에서 지금의 이해도를 묻습니다.<br />사전 설문을 마치면 과제가 열리고 4분 타이머가 시작됩니다.</span>
+      <button className="button primary" onClick={onNext}>사전 설문으로 <ArrowRight size={16} /></button>
+    </footer>
+  </article>
+}
+
+export function Survey({ trial, name }: { trial: Trial; name: string }) {
   const { questions: q, phase, code, task, link } = trial
   const before = phase === 'before'
+  const [intro, setIntro] = useState(before)
+  const showIntro = (visible: boolean) => {
+    setIntro(visible)
+    window.scrollTo(0, 0)
+  }
   const { pending, error, advance } = useAdvance(phase)
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -78,23 +127,23 @@ export function Survey({ trial }: { trial: Trial }) {
     void advance({ answers })
   }
   return <main className={`survey-page ${phase}`}>
-    <article>
-      <header><b>{code}</b><span>{task === 'A' ? '센서 데이터 분류' : '손글씨 숫자 분류'}</span>
-        {phase !== 'done' && <span className="survey-duration">{before ? '1문항 · 약 30초' : '4문항 · 약 1분'}</span>}
+    {intro && <ProjectIntro trial={trial} name={name} onNext={() => showIntro(false)} />}
+    <article hidden={intro}>
+      <header><b>{code}</b><span>{examples[task].title} · <code>{name}</code></span>
+        {phase !== 'done' && <span className="survey-duration">{before ? '1문항 · 약 15초' : '4문항 · 약 1분'}</span>}
       </header>
       {phase === 'done' ? <>
         <h1>과제 {task}의 응답을 마쳤습니다.</h1>
         {trial.nextTask || trial.nextPort ? <>
           <p>A 작업 폴더를 닫고 다음 과제를 시작해 주세요. B에서도 설문을 포함해 약 5분 30초가 걸립니다.</p>
-          <a className="button primary" href={trial.nextTask ? '/B/' : `http://127.0.0.1:${trial.nextPort}/`} rel="noreferrer">B 사전 설문으로 <ArrowRight size={16} /></a>
+          <a className="button primary" href={trial.nextTask ? '/B/' : `http://127.0.0.1:${trial.nextPort}/`} rel="noreferrer">B 예제 소개로 <ArrowRight size={16} /></a>
         </> : <p>{task === 'A' ? '진행자에게 완료를 알리고 다음 과제 안내를 기다려 주세요.' : '참여해 주셔서 감사합니다. 진행자에게 완료를 알려 주세요.'}</p>}
       </> : <>
         <h1>{before ? '사용 전 이해도' : '사용 후 경험'}</h1>
         {before ? <>
-          <p>코드를 열기 전, 지금 설명할 수 있는 정도에 답해 주세요.</p>
-          <div className="trial-goal"><strong>이번 과제 · 4분</strong>{trial.review
-            ? `Agent가 변경한 ${task === 'A' ? '센서 데이터의 전달 건수' : '손글씨 이미지의 밝기'}를 확인하고, 의도와 다르면 코드를 수정한 뒤 다시 확인합니다.`
-            : goals[task]}</div>
+          <p>예제 소개를 읽고, 코드를 열기 전인 지금 설명할 수 있는 정도에 답해 주세요.</p>
+          <button className="text-button" disabled={pending} onClick={() => showIntro(true)}><ArrowLeft size={15} />예제 다시 보기</button>
+          {!trial.review && <div className="trial-goal"><strong>이번 과제 · 4분</strong>{goals[task]}</div>}
         </> : <p>작업을 마치지 못했어도 방금 사용한 화면을 기준으로 답해 주세요.</p>}
         <form onSubmit={submit}>
           {link ? <div className="trial-external">

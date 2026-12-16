@@ -575,9 +575,9 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
 
 const root = createRoot(document.getElementById('root')!)
 api<WorkspaceInfo>('workspace').then(workspace => {
-  if (workspace.trial) document.title = workspace.trial.code + ' · 코드 탐색 연구'
+  if (workspace.trial) document.title = workspace.trial.code + ' · ' + workspace.name + ' · 코드 탐색 연구'
   if (workspace.trial && workspace.trial.phase !== 'task') {
-    root.render(<Survey trial={workspace.trial} />)
+    root.render(<Survey trial={workspace.trial} name={workspace.name} />)
     return
   }
   if (workspace.studyLog) startStudy(workspace.replay, workspace.trial)

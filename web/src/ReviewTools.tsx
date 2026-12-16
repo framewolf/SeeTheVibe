@@ -103,6 +103,7 @@ function InputReport({ brief, run, onJump }: Pick<Props, 'brief' | 'onJump'> & {
 
 export function ReviewTools({ info, brief, view, onView, run, busy, recording, dirty, error, onRecord, onJump }: Props) {
   const trial = info.trial
+  const project = trial ? `${trial.code} · ${info.name}` : `미리보기 · ${brief.task === 'A' ? '센서 데이터' : '손글씨 이미지'}`
   const baseline = trial?.condition === 'baseline'
   const report = view === 'report' && run?.available
   const close = () => onView(null)
@@ -121,7 +122,7 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
   </button>
   return <>
     <div className="review-toolbar">
-      {trial ? <strong className="trial-code">{trial.code}</strong> : select}
+      {trial ? <><strong className="trial-code">{trial.code}</strong><span className="trial-name">{info.name}</span></> : select}
       <button className="button subtle" onClick={() => onView('brief')}><ClipboardList size={14} />과제 보기</button>
       {!baseline && <>
         {run?.available && <button className="button subtle" onClick={() => onView('report')}><ScanSearch size={14} />입력 비교</button>}
@@ -130,7 +131,7 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
     </div>
     {view && <Modal className="review-dialog" title={report ? '실행 기록 · 모델 입력 비교' : 'Agent 변경 검토'} onClose={close}>
       <div className="review-content">
-        <div className="review-kicker">{!trial && !report ? select : <strong>{trial?.code ?? '미리보기'} · {brief.task === 'A' ? '센서 데이터' : '손글씨 이미지'}</strong>}
+        <div className="review-kicker">{!trial && !report ? select : <strong>{project}</strong>}
           <span>{trial ? '검토 4분' : '진행자 미리보기'} · 학습 1회</span></div>
         <h2>{brief.title}</h2>
         <p>{brief.goal}</p>
