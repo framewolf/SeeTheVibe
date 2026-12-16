@@ -20,10 +20,11 @@ export type Graph = GraphLocation & {
 export type Trial = {
   code: string; participant: string; task: 'A' | 'B'; condition: 'baseline' | 'ours'
   phase: 'ready' | 'explore' | 'before' | 'task' | 'after' | 'done'; link?: string; folder?: string; trainCommand?: string
-  exploreSeconds?: number; taskSeconds?: number
+  exploreSeconds?: number; taskSeconds?: number; taskRemainingMs?: number | null
+  canFinishExploration?: boolean
   reading?: { remainingMs: number; files: Record<string, string> }
   started?: string | null; nextPort?: number | null; nextTask?: boolean; review?: boolean
-  comprehension?: boolean; paired?: boolean; output?: string
+  comprehension?: boolean; paired?: boolean; output?: string; codeboarding?: boolean
   questions: { title?: string; understanding: string; tracing?: string; interface: string; obstacle?: string;
     hint?: string; ratings: string[]; notTried?: string; quiz?: Record<'runtime' | 'cause', QuizQuestion> }
 }
@@ -77,7 +78,10 @@ export type Run = {
   durationMs: number; events: RunEvent[]; sources: Record<string, Record<string, string>>; trimmed: boolean; comparison: Comparison | null; output: RunOutput[]; images: string[]; totals: RunTotal[]; dropped: number;
 }
 
-export type ReviewBrief = { task: 'A' | 'B'; title: string; goal: string; memo: string; request?: string; question?: string; hint?: string; reflect?: string }
+export type ReviewBrief = {
+  task: 'A' | 'B'; title: string; goal: string; memo: string; request?: string; question?: string; hint?: string; reflect?: string
+  changes?: (Reference & { kind: 'modified' | 'added'; summary: string })[]
+}
 export type InputBatch = {
   available: number; received: number; sizes: number[]; steps: number[]; epoch: number
   sourceMax?: number; maximum?: number; minimum?: number; sourceImage?: string; image?: string

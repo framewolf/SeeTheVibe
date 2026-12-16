@@ -1,0 +1,15 @@
+graph LR
+    학습_Train["학습 · Train"]
+    평가_Evaluate["평가 · Evaluate"]
+    설정_Config["설정 · Config"]
+    손글씨_데이터_Data["손글씨 데이터 · Data"]
+    분류기_SmallCNN["분류기 · SmallCNN"]
+    학습과_검증_Utils["학습과 검증 · Utils"]
+    평가_Evaluate -- "calls Config" --> 설정_Config
+    평가_Evaluate -- "calls make_loaders" --> 손글씨_데이터_Data
+    평가_Evaluate -- "calls SmallCNN" --> 분류기_SmallCNN
+    평가_Evaluate -- "calls load_checkpoint, run_epoch" --> 학습과_검증_Utils
+    학습_Train -- "calls get_config" --> 설정_Config
+    학습_Train -- "calls make_loaders" --> 손글씨_데이터_Data
+    학습_Train -- "calls SmallCNN" --> 분류기_SmallCNN
+    학습_Train -- "calls run_epoch, save_checkpoint, set_seed" --> 학습과_검증_Utils

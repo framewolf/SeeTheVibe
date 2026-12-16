@@ -15,14 +15,14 @@ const COMMENT = 'Add a source comment to the attached Python declaration.'
 type Props = {
   info: WorkspaceInfo | null; annotations: Annotation[]; turns: Turn[]; pending: boolean;
   changes: Record<string, 'applied' | 'dismissed'>;
-  showAttachmentTip: boolean; onDismissAttachmentTip: () => void;
+  hasRecording?: boolean; showAttachmentTip: boolean; onDismissAttachmentTip: () => void;
   onRemove: (id: string) => void; onNote: (id: string, note: string) => void;
   onReveal: (annotation: Annotation) => void; context: AgentContext; onContext: () => void; dirty: boolean;
   onSend: (text: string) => void; onRetry: (turn: Turn) => void; onPreview: (proposal: Proposal) => void;
   onReset: () => void;
 }
 
-export function ChatPanel({ info, annotations, turns, pending, changes, showAttachmentTip, onDismissAttachmentTip, onRemove, onNote, onReveal, context, onContext, dirty, onSend, onRetry, onPreview, onReset }: Props) {
+export function ChatPanel({ info, hasRecording, annotations, turns, pending, changes, showAttachmentTip, onDismissAttachmentTip, onRemove, onNote, onReveal, context, onContext, dirty, onSend, onRetry, onPreview, onReset }: Props) {
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const previewing = context.editing
@@ -49,7 +49,7 @@ export function ChatPanel({ info, annotations, turns, pending, changes, showAtta
 
   return <section id="workspace-chat" className="panel chat-panel" aria-label="AI assistant">
     <div className="panel-heading">
-      <span className="heading-icon agent-heading-icon"><Sparkles size={17} /></span><h1>Assistant</h1><span className="panel-spacer" />
+      <span className="heading-icon agent-heading-icon"><Sparkles size={17} /></span><h1>{scripted ? '과제 기록' : 'Assistant'}</h1><span className="panel-spacer" />
       {previewing ? <button className="button subtle" onClick={context.close}><X size={14} />채팅으로</button> :
       !scripted && <button className="icon-button" title="New conversation" aria-label="New conversation" disabled={pending || (!turns.length && !draft)} onClick={reset}><Plus size={18} /></button>}
     </div>
@@ -58,10 +58,12 @@ export function ChatPanel({ info, annotations, turns, pending, changes, showAtta
       onRemove={onRemove} /> :
     <div className="chat-thread" ref={scroll} aria-live="polite" aria-label="Conversation">
       {scripted && info.trial && info.review && <>
-        <AgentRecord trial={info.trial} brief={info.review} />
-        <div className="review-instructions"><strong>검토 순서</strong>
-          <p>상단에서 <b>입력 추적하기</b>를 누르고 실행값과 해당 코드를 비교하세요. 검토 후 <b>검토 마치기</b>를 누르면 사후 4문항이 열려요.</p>
+        <div className="review-instructions"><strong>{hasRecording ? '기록과 코드 비교하기' : '입력 추적하기'}</strong>
+          <p>{hasRecording
+            ? <>상단 <b>입력 비교</b>로 기록을 다시 열고 단계 이름을 누르세요. 확인을 마치면 <b>검토 마치기</b>를 누르세요.</>
+            : <>상단 <b>입력 추적하기</b>를 누르면 실행값을 볼 수 있어요. 코드만 보려면 지도에서 <b>Files → 파일 이름</b>을 누르세요.</>}</p>
         </div>
+        <AgentRecord trial={info.trial} brief={info.review} />
       </>}
       {!scripted && turns.length === 0 && <div className="welcome">
         <div className="welcome-mark"><Sparkles size={25} strokeWidth={1.6} /></div>
@@ -103,7 +105,7 @@ export function ChatPanel({ info, annotations, turns, pending, changes, showAtta
         {!turn.reply && !turn.error && <p className="thinking"><Sparkles size={15} /> 첨부한 내용을 확인하고 있어요…</p>}
       </article>)}
     </div>}
-    <form className="composer" onSubmit={submit}>
+    {!scripted && <form className="composer" onSubmit={submit}>
       {!previewing && <>
       <div className="context-row"><button type="button" className="text-button" aria-label="보낼 코드 확인하기" title="보낼 코드 확인하기" onClick={onContext}><ScanEye size={15} />Agent Context</button><span>{annotations.length ? `${annotations.length} attached` : '첨부 없음'}</span></div>
       {showAttachmentTip && <aside className="attachment-tip" aria-label="Diagram attachment tip">
@@ -118,14 +120,12 @@ export function ChatPanel({ info, annotations, turns, pending, changes, showAtta
       </div>)}</div>}
       {note && <div className="note-editor"><label htmlFor="annotation-note">Note for this attachment</label><textarea id="annotation-note" rows={2} placeholder="어떤 부분을 살펴볼까요?" maxLength={1000} value={note.note} onChange={event => onNote(note.item.id, event.target.value)} /><button className="text-button" type="button" onClick={() => { onReveal(note); setEditing(null) }}>Locate on map <ChevronRight size={13} /></button></div>}
       </>}
-      {!scripted && <>
         {reuse && <div className="previous-question"><RotateCcw size={14} />이전 질문<button type="button" className="text-button" onClick={() => { setUsePrevious(false); compose.current?.focus() }}>새 질문 작성</button></div>}
         <div className="compose-input"><textarea ref={compose} value={value} maxLength={4000} rows={3} aria-label="Message assistant" placeholder="질문하거나 코드 수정을 요청하세요…" onChange={event => { if (previewing) setUsePrevious(false); setDraft(event.target.value) }}
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } }} />
           <div className="compose-bottom"><span>{pending ? '응답 대기 중…' : 'Enter로 전송'}</span><button className={reuse ? 'button primary' : 'send-button'} aria-label={reuse ? '다시 질문하기' : 'Send message'} type="submit" disabled={!value.trim() || !canSend}>{reuse && '다시 질문하기'}<ArrowUp size={18} /></button></div>
         </div>
         <div className="chat-footnote"><CircleHelp size={13} />{info?.mode === 'demo' ? '로컬 데모 · 예제 응답만 제공해요' : '저장된 코드 발췌와 첨부 정보, 최근 대화를 OpenAI로 보내요.'}</div>
-      </>}
-    </form>
+    </form>}
   </section>
 }

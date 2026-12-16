@@ -12,8 +12,9 @@ from threading import Lock
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from agent import Agent
+from analysis import Analysis
 from server import APP_DIR, CLASSIFIERS, DIST, ClassifierExample, Server, Session, classifier_python
-from review import ASSIGNMENTS, BRIEFS, COMPREHENSION, READING_FILES, SCENARIO, prepare_review
+from review import BRIEFS, COMPREHENSION, READING_FILES, SCENARIO, assignment, prepare_review
 from study import StudyLog
 from workspace import RequestError
 
@@ -103,6 +104,8 @@ class Trial:
         self.root = self.folder / self.name
         self.python = args.python
         self.path = self.folder / "session.json"
+        self.explore_analysis = None
+        original_map = self.folder / "analysis-before.json"
         self.lock = Lock()
         self.paired = not args.task
         self.links = form_links(args.forms, self.code)
@@ -127,14 +130,26 @@ class Trial:
             self.folder.mkdir(parents=True)
             checkout(self.name, self.root, version)
             if self.comprehension:
-                # The one-minute shared reading precedes the agent's edit to data.py.
+                # Record the comparison on both tasks. Resumed pairs keep their original tools.
+                settings["baselineView"] = "codeboarding-md"
+                # Keep both the original source and its line references for exploration.
                 (self.folder / "data-before.txt").write_bytes((self.root / "data.py").read_bytes())
+                if not self.baseline:
+                    original_map.write_bytes((self.root / ".codeboarding/analysis.json").read_bytes())
             prepare_review(self.root, task, comprehension=self.comprehension)
             self.save(dict(**settings, revision=version, phase="ready", scenario=scenario, created=now()))
         self.timed_reading = scenario in (SCENARIO, COMPREHENSION)
+        self.codeboarding = self.baseline and self.state.get("baselineView") == "codeboarding-md"
         if self.comprehension:
+            if not self.baseline and self.state["phase"] in ("ready", "explore"):
+                if not original_map.exists():
+                    # Resume an existing rehearsal from its own revision, before prepare_review.
+                    target = f"{self.state['revision']}:examples/{self.name}/.codeboarding/analysis.json"
+                    original_map.write_bytes(subprocess.check_output(["git", "-C", str(APP_DIR), "show", target]))
+                self.explore_analysis = Analysis(original_map)
+                self.explore_analysis.scopes["root"]["description"] = "파일을 선택해 코드를 읽고, Symbols에서 함수 사이의 관계를 살펴보세요."
             self.questions = SCALES
-            self.review = ASSIGNMENTS[task]
+            self.review = assignment(self.root, task)
             if "output" not in self.state:
                 # Run the controlled example before starting the participant's clock.
                 output = subprocess.check_output([self.python, "-B", "train.py"], cwd=self.root,
@@ -156,15 +171,22 @@ class Trial:
         temp.replace(self.path)
         self.state = state
 
+    def _finish_exploration(self, current):
+        # Both the timer and the button finish under the trial lock. A background
+        # tab may check the timer long after the allotted minute has elapsed.
+        deadline = datetime.fromisoformat(self.state["exploreEnds"])
+        self.save({**self.state, "phase": "before", "exploreFinished": min(current, deadline).isoformat()})
+
     def public(self):
         with self.lock:
-            # Only the reading window expires automatically. A reload or resume
-            # uses its original deadline, even if the browser clock is different.
+            # Only reading advances the phase automatically. When review time
+            # runs out the browser hides the workspace until the user proceeds.
             reading = None
             if self.state["phase"] == "explore":
-                left = datetime.fromisoformat(self.state["exploreEnds"]) - datetime.now(timezone.utc)
+                current = datetime.now(timezone.utc)
+                left = datetime.fromisoformat(self.state["exploreEnds"]) - current
                 if left.total_seconds() <= 0:
-                    self.save({**self.state, "phase": "before"})
+                    self._finish_exploration(current)
                 else:
                     files = {name: (self.root / name).read_text(encoding="utf-8") for name in READING_FILES}
                     if self.comprehension:
@@ -172,9 +194,14 @@ class Trial:
                     reading = dict(remainingMs=round(left.total_seconds() * 1000), files=files)
             state = self.state
         phase = state["phase"]
+        remaining_ms = None
+        if self.comprehension and phase == "task":
+            elapsed = datetime.now(timezone.utc) - datetime.fromisoformat(state["started"])
+            remaining_ms = max(0, round((TASK_SECONDS - elapsed.total_seconds()) * 1000))
+        folder = self.root if phase == "task" and not self.comprehension else None
         command = None
-        if phase == "task" and self.baseline and os.name == "posix":
-            command = f"cd {shlex.quote(str(self.root))} && {shlex.join([self.python, 'train.py'])}"
+        if folder and self.baseline and os.name == "posix":
+            command = f"cd {shlex.quote(str(folder))} && {shlex.join([self.python, 'train.py'])}"
         questions = self.questions
         if self.comprehension and phase == "after":
             questions = {**questions, "quiz": {
@@ -182,17 +209,24 @@ class Trial:
                 for key, (prompt, options, _) in QUIZ[self.labels["task"]].items()
             }}
         return dict(**self.labels, phase=phase, code=self.code, questions=questions,
-                    comprehension=self.comprehension, paired=self.paired,
+                    comprehension=self.comprehension, paired=self.paired, codeboarding=self.codeboarding,
                     output=state.get("output") if phase == "task" else None,
                     reading=reading, taskSeconds=TASK_SECONDS if self.timed_reading else 240,
                     exploreSeconds=EXPLORE_SECONDS if self.timed_reading else None,
-                    started=state.get("started"), review=bool(self.review),
+                    canFinishExploration=self.comprehension,
+                    started=state.get("started"), taskRemainingMs=remaining_ms, review=bool(self.review),
                     nextTask=self.paired and phase == "done" and self.labels["task"] == "A",
-                    folder=str(self.root) if phase == "task" else None, trainCommand=command, link=self.links.get(phase))
+                    folder=str(folder) if folder else None,
+                    trainCommand=command, link=self.links.get(phase))
 
     def advance(self, body):
         with self.lock:
             phase = self.state["phase"]
+            if self.comprehension and body.get("phase") == "explore" and phase in ("explore", "before"):
+                # The timer or a previous click may already have opened the survey.
+                if phase == "explore":
+                    self._finish_exploration(datetime.now(timezone.utc))
+                return {"phase": "before"}
             if phase in ("explore", "done") or body.get("phase") != phase:
                 raise RequestError("진행 단계가 바뀌었어요. 새로고침해 주세요.", 409)
             updates = {}

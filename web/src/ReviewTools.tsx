@@ -2,17 +2,17 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, ClipboardList, Copy, Play, RotateCw, ScanSearch } from 'lucide-react'
 import { Modal } from './Modal'
 import { BaselineBrief } from './BaselineGuide'
-import { AgentRecord, issues, ReviewBriefing } from './ReviewBriefing'
-import { TaskTimer } from './StudyPanel'
+import { AgentChanges, AgentRecord, issues, ReviewBriefing } from './ReviewBriefing'
+import { ReviewClock } from './ReviewTimer'
 import { track } from './log'
-import type { InputBatch, ReviewBrief, Run, WorkspaceInfo } from './types'
+import type { InputBatch, Reference, ReviewBrief, Run, WorkspaceInfo } from './types'
 import './review.css'
 
 export type ReviewView = 'intro' | 'brief' | 'report' | null
 type Props = {
   info: WorkspaceInfo; brief: ReviewBrief; view: ReviewView; onView: (view: ReviewView) => void
   run: Run | null; busy: boolean; recording: boolean; dirty: boolean; error: string
-  onRecord: () => void; onJump: (step: number) => void
+  onRecord: () => void; onJump: (step: number) => void; onOpenChange: (ref: Reference) => void
 }
 
 function CopyField({ title, label, value }: { title: string; label: string; value: string }) {
@@ -109,11 +109,12 @@ function InputReport({ brief, run, onJump }: Pick<Props, 'brief' | 'onJump'> & {
   </>
 }
 
-export function ReviewTools({ info, brief, view, onView, run, busy, recording, dirty, error, onRecord, onJump }: Props) {
+export function ReviewTools({ info, brief, view, onView, run, busy, recording, dirty, error, onRecord, onJump, onOpenChange }: Props) {
   const trial = info.trial
   const project = trial ? `${trial.code} · ${info.name}` : `미리보기 · ${brief.task === 'A' ? '센서 데이터' : '손글씨 이미지'}`
   const baseline = trial?.condition === 'baseline'
   const report = view === 'report' && run?.available
+  const recorded = trial?.comprehension && run?.available
   const close = () => onView(null)
   const blocked = busy || dirty || !run?.canRun
   const select = !trial && <select className="review-select" aria-label="검토 과제 선택" value={info.name} disabled={busy || dirty}
@@ -123,25 +124,28 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
   useEffect(() => {
     if (report && run.inputs) track('input-comparison', { repeated: !!run.firstInputs, stale: run.stale })
   }, [report, run?.stamp])
-  const record = <button className="button primary" disabled={blocked} onClick={onRecord}
+  const record = <button className={recorded && run.inputs ? 'button subtle' : 'button primary'} disabled={blocked} onClick={onRecord}
     title={dirty ? '변경 사항을 먼저 저장하세요' : 'train.py 한 회차 실행'}>
     {recording ? <RotateCw className="spinning" size={14} /> : <Play size={14} />}
     {recording ? '기록 중…' : run?.available ? '다시 실행' : '입력 추적하기'}
+  </button>
+  const compare = <button className={recorded ? 'button primary' : 'button subtle'} onClick={() => onView('report')}>
+    <ScanSearch size={14} />입력 비교
   </button>
   return <>
     <div className="review-toolbar">
       {trial ? <><strong className="trial-code">{trial.code}</strong><span className="trial-name">{info.name}</span></> : select}
       <button className="button subtle" onClick={() => onView('brief')}><ClipboardList size={14} />과제 보기</button>
       {!baseline && <>
-        {run?.available && <button className="button subtle" onClick={() => onView('report')}><ScanSearch size={14} />입력 비교</button>}
+        {run?.available && compare}
         {record}
       </>}
     </div>
     {view && baseline && !trial.comprehension && <BaselineBrief trial={trial} brief={brief} name={info.name} initial={view === 'intro'} onClose={close} />}
-    {view && (!baseline || trial.comprehension) && <Modal className="review-dialog" title={report ? '실행 기록 · 모델 입력 비교' : 'Agent 변경 검토'} onClose={close}>
+    {view && (!baseline || trial.comprehension) && <Modal className={trial?.comprehension ? 'review-dialog study-review' : 'review-dialog'} title={report ? '실행 기록 · 모델 입력 비교' : 'Agent 변경 검토'} onClose={close}>
       <div className="review-content">
         <div className="review-kicker">{!trial && !report ? select : <strong>{project}</strong>}
-          {trial?.comprehension && trial.started ? <TaskTimer started={trial.started} duration={trial.taskSeconds} reviewOnly /> :
+          {trial?.comprehension ? <ReviewClock /> :
             <span>{trial ? (trial.taskSeconds === 210 ? '검토 3분 30초' : '검토 4분') : '진행자 미리보기'} · 학습 1회</span>}</div>
         <h2>{brief.title}</h2>
         <p>{brief.goal}</p>
@@ -150,13 +154,15 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
           <InputReport brief={brief} run={run} onJump={onJump} />
           {!trial && run.firstInputs && <details><summary>다른 입력이라면?</summary>{brief.reflect}</details>}
         </> : trial?.comprehension ? <>
+          <AgentChanges brief={brief} onOpen={onOpenChange} />
           <AgentRecord trial={trial} brief={brief} />
           <div className="review-instructions">
-            <strong>{baseline ? 'CodeBoarding 지도와 VS Code로 검토' : 'SeeTheVibe에서 검토'}</strong>
-            <p>{baseline
-              ? '코드 지도에서 파일 관계를 살펴본 뒤, 옆의 경로를 복사해 VS Code에서 data.py와 연결된 파일을 읽어 보세요.'
-              : '입력 추적하기로 실행한 뒤 단계 이름을 눌러 코드와 실제 입력값을 비교하세요. 지도에서도 파일을 열 수 있어요.'}</p>
-            <p>Agent의 설명과 실제 동작이 일치하는지 확인하세요. 직접 수정할 필요 없이 <b>검토 마치기</b>를 누르면 사후 4문항이 열려요.</p>
+            <p>{trial.codeboarding
+              ? <>다른 코드와의 연결은 <b>구조도와 코드 보기</b>에서 확인하세요. 컴포넌트 목록에서 파일을 열 수 있습니다.</>
+              : baseline
+              ? <>지도에서 파일 이름을 눌러 <b>data.py</b>와 연결된 코드를 확인하세요.</>
+              : <><b>{recorded ? '입력 비교' : '입력 추적하기'}</b>에서 단계 이름을 누르면 코드와 실행값을 볼 수 있습니다.</>}</p>
+            <p><b>과제 보기</b>로 이 창을 다시 열 수 있습니다. 코드는 읽기만 하고, 확인이 끝나면 <b>검토 마치기</b>를 누르세요.</p>
           </div>
         </> : <>
           <ReviewBriefing brief={brief} />
@@ -173,9 +179,9 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
         {error && <p className="review-alert" role="alert">{error}</p>}
       </div>
       <div className="modal-actions">
-        <button className={baseline ? 'button primary' : 'button subtle'} onClick={close}>{baseline ? '코드 지도 열기' : report ? '기록으로 돌아가기' : '지도로 살펴보기'}</button>
+        <button className={baseline ? 'button primary' : 'button subtle'} onClick={close}>{trial?.codeboarding ? '구조도와 코드 보기' : baseline ? '지도와 코드 보기' : report ? '기록으로 돌아가기' : '지도로 살펴보기'}</button>
         {baseline ? null : report && run.inputs ? <button className="button primary" onClick={() => onJump(run.inputs!.loader)}>배치 구성 코드 보기 <ArrowRight size={15} /></button>
-          : record}
+          : recorded && !report ? compare : record}
       </div>
     </Modal>}
   </>

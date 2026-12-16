@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Markdown from 'react-markdown'
 import { EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, lineNumbers } from '@codemirror/view'
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
@@ -16,7 +17,7 @@ import { basename } from './types'
 import type { Document, Excerpt, Reference } from './types'
 
 export type Jump = { ref: Reference; count: number }
-export type RunMark = { path: string; line: number; kind: 'current' | 'site' | 'value'; text?: string; image?: string }
+export type RunMark = { path: string; line: number; kind: 'current' | 'site' | 'value' | 'edit'; text?: string; image?: string }
 
 /** A recorded value shown at the end of the line that produced it. */
 class ValueNote extends WidgetType {
@@ -67,6 +68,8 @@ const theme = EditorView.theme({
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { background: '#e3d9fc !important' },
   '.cm-line': { paddingLeft: '15px', paddingRight: '15px' },
   '.cm-foldGutter .cm-gutterElement': { minWidth: '10px' },
+  '.cm-line.cm-run-edit': { backgroundColor: '#f3f0ff', boxShadow: 'inset 3px 0 0 #8462dd' },
+  '.cm-line.cm-run-edit.cm-activeLine:not(.cm-run-current,.cm-run-site)': { backgroundColor: '#e4ddff' },
   '.cm-line.cm-run-site': { backgroundColor: '#fff6ee', boxShadow: 'inset 3px 0 0 #f1c7a2' },
   '.cm-line.cm-run-current': { backgroundColor: '#ffe7d3', boxShadow: 'inset 3px 0 0 #c2410c' },
   '.cm-run-value': { display: 'inline-block', maxWidth: '100%', marginLeft: '14px', padding: '0 7px', borderRadius: '5px', backgroundColor: '#fff1e6', color: '#8a3a0b', fontSize: '11px', lineHeight: '1.6', whiteSpace: 'normal', overflowWrap: 'anywhere' },
@@ -169,7 +172,7 @@ type Props = {
   active: string | null; docs: Record<string, Document>; tabs: string[]; jump: Jump | null;
   saving: boolean; loading: boolean; error: string; marks: RunMark[];
   onOpen: (ref: Reference) => void; onClose: (path: string) => void; onSave: () => void;
-  onChange: (path: string, value: string) => void; onAttach: () => void; onReload: () => void;
+  onChange: (path: string, value: string) => void; onAttach?: () => void; onReload?: () => void;
 }
 
 export default function SourcePanel({ active, docs, tabs, jump, saving, loading, error, marks, onOpen, onClose, onSave, onChange, onAttach, onReload, readOnly }: Props) {
@@ -181,7 +184,7 @@ export default function SourcePanel({ active, docs, tabs, jump, saving, loading,
   return <section id="workspace-source" className="panel source-panel" aria-label="Source editor">
     <div className="panel-heading">
       <span className="heading-icon"><Code2 size={18} /></span><h1>Source</h1><span className="panel-spacer" />
-      <button className="icon-button" aria-label="Reload file from disk" title="Reload file from disk" disabled={!active || saving || loading} onClick={onReload}><RotateCcw size={15} /></button>
+      {onReload && <button className="icon-button" aria-label="Reload file from disk" title="Reload file from disk" disabled={!active || saving || loading} onClick={onReload}><RotateCcw size={15} /></button>}
       {readOnly ? <span className="trial-name">읽기 전용</span> :
         <button className="button subtle save-button" disabled={!dirty || saving} onClick={onSave} title="Save (Ctrl+S / ⌘S)"><Save size={14} />{saving ? 'Saving…' : 'Save'}</button>}
     </div>
@@ -193,12 +196,13 @@ export default function SourcePanel({ active, docs, tabs, jump, saving, loading,
     </div>
     {doc && <div className="source-path">
       <div className="breadcrumbs">{path.map((part, index) => <span key={`${index}-${part}`} className="crumb">{index > 0 && <ChevronRight size={12} />}<span title={doc.path}>{part}</span></span>)}</div>
-      <button className="icon-button" title="Attach this file to chat" aria-label="Attach this file to chat" onClick={onAttach}><Paperclip size={15} /></button>
+      {onAttach && <button className="icon-button" title="Attach this file to chat" aria-label="Attach this file to chat" onClick={onAttach}><Paperclip size={15} /></button>}
     </div>}
     {error && <div className="editor-alert error" role="alert"><AlertCircle size={15} />{error}</div>}
     {doc?.stale && <div className="editor-alert"><AlertCircle size={15} />분석 이후 코드가 바뀌어 표시된 줄 번호가 다를 수 있어요.</div>}
     <div className="source-body">
-      {doc ? <CodeEditor key={doc.path} doc={doc} readOnly={readOnly} jump={jump} marks={marks.filter(mark => mark.path === doc.path)} onChange={value => onChange(doc.path, value)} onCursor={(line, col) => setCursor({ line, col })} />
+      {readOnly && doc?.path === 'README.md' ? <div className="reading-file"><article className="markdown"><Markdown>{doc.content}</Markdown></article></div>
+        : doc ? <CodeEditor key={doc.path} doc={doc} readOnly={readOnly} jump={jump} marks={marks.filter(mark => mark.path === doc.path)} onChange={value => onChange(doc.path, value)} onCursor={(line, col) => setCursor({ line, col })} />
         : <div className="empty-source"><FileCode2 size={29} /><strong>{loading ? '파일을 여는 중…' : '소스 코드 열기'}</strong><span>지도에서 파일이나 함수를 선택하세요.</span></div>}
     </div>
     <div className="editor-status"><span>{doc ? `${dirty ? 'Unsaved changes' : 'UTF-8'} · ${language}` : 'No file open'}</span>{doc && <span>Ln {cursor.line}, Col {cursor.col}</span>}</div>

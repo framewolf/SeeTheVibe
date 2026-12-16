@@ -100,42 +100,7 @@ type WalkthroughProps = GuideProps & {
   onFinish: () => void
 }
 
-export function BaselineGuide(props: WalkthroughProps) {
-  if (!props.trial.comprehension) return <RepairGuide {...props} />
-  const { trial, brief, location, onNavigate, onFinish } = props
-  const filesOpen = location.level === 'files' && location.scope === 'root'
-  return <aside className="panel baseline-guide" aria-label="검토 순서">
-    <div className="baseline-body">
-      <section className="baseline-current">
-        <div className="baseline-now">코드 수정 없이 검토하기</div>
-        <h2>{filesOpen ? 'VS Code에서 코드 확인' : '파일 관계 살펴보기'}</h2>
-        {filesOpen ? <>
-          <p>VS Code의 <b>파일 → 폴더 열기</b>에 복사한 경로를 붙여 넣으세요. SSH라면 같은 서버에서 여세요.</p>
-          {trial.folder && <CopyAction value={trial.folder} />}
-        </> : <>
-          <p>파일 지도를 열고 <b>data.py</b>를 눌러 어떤 파일과 연결되는지 확인하세요.</p>
-          <button className="button primary" onClick={() => onNavigate({ scope: 'root', level: 'files' })}>파일 지도 보기 <ArrowRight size={15} /></button>
-        </>}
-      </section>
-      <ol className="baseline-steps">
-        <li><strong>VS Code에서 파일 읽기</strong>
-          <p>Agent가 변경한 data.py와 연결된 파일을 열어 보세요.</p>
-          {!filesOpen && trial.folder && <CopyAction value={trial.folder} />}
-        </li>
-        <li><strong>Agent 설명과 실행 결과 비교</strong>
-          <p>{brief.goal} 상단 <b>과제 보기</b>에서 대화와 학습 로그를 다시 볼 수 있어요.</p>
-          {trial.trainCommand && <><p>필요하면 VS Code 터미널에 실행 명령을 붙여 넣으세요.</p><CopyAction command value={trial.trainCommand} /></>}
-        </li>
-        <li><strong>이 탭에서 사후 4문항 응답</strong>
-          <p>확인하지 못한 내용은 ‘잘 모르겠다’를 선택해도 됩니다.</p>
-          <button className="button" onClick={onFinish}>검토 마치기 <ArrowRight size={14} /></button>
-        </li>
-      </ol>
-    </div>
-  </aside>
-}
-
-function RepairGuide({ trial, brief, location, selectedFile, onNavigate, onFinish }: WalkthroughProps) {
+export function BaselineGuide({ trial, brief, location, selectedFile, onNavigate, onFinish }: WalkthroughProps) {
   const body = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const [step, setStep] = useState<Step>(2)

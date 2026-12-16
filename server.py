@@ -32,6 +32,17 @@ def classifier_python(override=None):
     return str(local) if local.is_file() else sys.executable
 
 
+def graph_response(analysis, query):
+    scope = query.get("scope", ["root"])[0]
+    level = query.get("level", ["components"])[0]
+    file = query.get("file", [""])[0] if level == "symbols" else ""
+    if scope not in analysis.scopes or level not in ("components", "files", "symbols"):
+        raise RequestError("This graph is not in the workspace.", 404)
+    if level == "symbols" and file not in analysis.files:
+        raise RequestError("Choose an indexed file first.", 404)
+    return analysis.graph(scope, level, file)
+
+
 class ClassifierExample:
     """Only the bundled workspaces and their two fixed commands are selectable from the browser."""
 
@@ -112,6 +123,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("Sec-Fetch-Site") == "cross-site":
                     raise RequestError("Use the SeeTheVibe workspace tab.", 403)
                 if not secrets.compare_digest(self.headers.get("X-Threadline-Token", "").encode(), self.session.token.encode()):
+                    if self.session.trial:
+                        raise RequestError("연구 서버에 다시 연결하려면 이 탭을 새로고침하세요. 제출 전 선택은 다시 입력해야 합니다.", 403)
                     raise RequestError("Reload the workspace tab to reconnect.", 403)
                 if method == "POST" and self.headers.get("Origin") not in (None, f"http://{host}"):
                     raise RequestError("Use the SeeTheVibe workspace tab.", 403)
@@ -141,11 +154,26 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and route == "/api/log":
                 return self.session.study.append(self.read_json())
             if trial.state["phase"] != "task":
-                if method == "GET" and route == "/api/workspace":
-                    return dict(name=trial.name, trial=trial.public(), replay=False)
+                if method == "GET" and route in ("/api/workspace", "/api/graph"):
+                    public = trial.public()  # Check the exploration deadline on every map request.
+                    analysis = trial.explore_analysis if public["phase"] == "explore" else None
+                    if route == "/api/workspace":
+                        return dict(name=trial.name, trial=public, replay=False, mode="demo",
+                                    fileCount=len(analysis.files) if analysis else 0)
+                    if analysis:
+                        with workspace.lock:
+                            return graph_response(analysis, query)
                 raise RequestError("과제 진행 중에만 사용할 수 있어요.", 403)
-            if trial.baseline and (method != "GET" or route not in ("/api/workspace", "/api/graph")):
-                raise RequestError("이 과제에서는 정적 지도만 사용할 수 있어요.", 403)
+            if trial.baseline:
+                allowed = {"/api/workspace", "/api/graph"}
+                if trial.comprehension:
+                    allowed.add("/api/source")
+                if trial.codeboarding and route == "/api/graph" and (
+                    query.get("scope", ["root"]) != ["root"] or query.get("level", ["components"]) != ["components"]
+                ):
+                    raise RequestError("이 조건에서는 컴포넌트 구조도만 볼 수 있어요.", 403)
+                if method != "GET" or route not in allowed:
+                    raise RequestError("이 과제에서는 읽기만 할 수 있어요.", 403)
             if trial.comprehension and route in ("/api/save", "/api/apply"):
                 raise RequestError("검토 중에는 Agent가 작성한 코드를 읽기만 할 수 있어요.", 403)
         example = None
@@ -176,14 +204,7 @@ class Handler(BaseHTTPRequestHandler):
                                 mode=agent.mode, model=agent.model if agent.key else "Local demo",
                                 replay=bool(runtime), studyLog=bool(self.session.study), studyMessages=bool(self.session.study and self.session.study.messages))
                 if route == "/api/graph":
-                    scope = query.get("scope", ["root"])[0]
-                    level = query.get("level", ["components"])[0]
-                    file = query.get("file", [""])[0] if level == "symbols" else ""
-                    if scope not in analysis.scopes or level not in ("components", "files", "symbols"):
-                        raise RequestError("This graph is not in the workspace.", 404)
-                    if level == "symbols" and file not in analysis.files:
-                        raise RequestError("Choose an indexed file first.", 404)
-                    return analysis.graph(scope, level, file)
+                    return graph_response(analysis, query)
                 if route == "/api/source":
                     path = query.get("path", [""])[0]
                     return workspace.read(path).response(path)
@@ -222,7 +243,10 @@ class Handler(BaseHTTPRequestHandler):
             file = DIST / "index.html"
             if not file.is_file():
                 raise RequestError("Run npm --prefix web run build from the project folder first.", 503)
-            data = file.read_text(encoding="utf-8").replace("__THREADLINE_TOKEN__", self.session.token).encode("utf-8")
+            html = file.read_text(encoding="utf-8").replace("__THREADLINE_TOKEN__", self.session.token)
+            if self.session.trial:
+                html = html.replace('<html lang="en">', '<html lang="ko">', 1)
+            data = html.encode("utf-8")
             mime = "text/html; charset=utf-8"
         elif route.startswith("/assets/"):
             file = DIST / "assets" / Path(unquote(route)).name

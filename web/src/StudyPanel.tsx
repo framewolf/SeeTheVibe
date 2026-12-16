@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, ClipboardList, Clock3, Copy, ExternalLink, FileCode2, FolderGit2 } from 'lucide-react'
 import Markdown from 'react-markdown'
-import { api } from './api'
+import { useAdvance } from './useAdvance'
 import { Modal } from './Modal'
 import { StudyReader } from './StudyReader'
+import { ReviewClock } from './ReviewTimer'
 import type { QuizQuestion, Trial, WorkspaceInfo } from './types'
 import './study.css'
 
@@ -13,7 +14,7 @@ const goals = {
   B: '검증 정확도가 처음 95% 이상이 되면 해당 회차 번호를 출력하고 학습을 멈추세요.',
 }
 
-export function TaskTimer({ started, duration = 240, reviewOnly }: { started: string; duration?: number; reviewOnly?: boolean }) {
+export function TaskTimer({ started, duration = 240 }: { started: string; duration?: number }) {
   const end = Date.parse(started) + duration * 1000
   const remaining = () => Math.min(duration, Math.max(0, Math.ceil((end - Date.now()) / 1000)))
   const [seconds, setSeconds] = useState(remaining)
@@ -29,25 +30,25 @@ export function TaskTimer({ started, duration = 240, reviewOnly }: { started: st
   return <span className={`trial-clock${seconds <= 30 ? ' ending' : ''}`} title="시간이 끝나면 설문으로 이동하세요. 자동으로 제출되지 않습니다.">
     <Clock3 size={14} aria-hidden />
     {seconds ? <span role="timer" aria-label="남은 작업 시간">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
-      : <span role="status">{reviewOnly ? '검토 시간 종료' : '저장 후 설문으로'}</span>}
+      : <span role="status">저장 후 설문으로</span>}
   </span>
 }
 
-function useAdvance(phase: Trial['phase']) {
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
-  async function advance(data = {}) {
-    if (pending) return
-    setPending(true)
-    try {
-      await api('trial', { phase, ...data })
-      window.location.reload()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '저장하지 못했어요. 다시 시도해 주세요.')
-      setPending(false)
-    }
-  }
-  return { pending, error, advance }
+export function ReviewEnded({ trial }: { trial: Trial }) {
+  const { pending, error, advance } = useAdvance('task')
+  return <main className="survey-page review-ended">
+    <article>
+      <header><b>{trial.code}</b>Agent 작업 검토</header>
+      <h1 role="status">검토 시간이 끝났습니다</h1>
+      <p>이제 이 탭에서 방금 살펴본 코드와 사용 경험에 관한 4문항에 답해 주세요. 확인하지 못한 객관식 문항은 ‘잘 모르겠다’를 선택해도 됩니다.</p>
+      {error && <p role="alert">{error}</p>}
+      <footer><span>사후 설문은 직접 제출해야 합니다.</span>
+        <button className="button primary" disabled={pending} onClick={() => void advance()}>
+          {pending ? '이동 중…' : '사용 후 설문으로'} <ArrowRight size={16} />
+        </button>
+      </footer>
+    </article>
+  </main>
 }
 
 function Scale({ trial, name, index }: { trial: Trial; name: 'understanding' | 'tracing' | 'interface'; index: number }) {
@@ -94,6 +95,20 @@ export const projectFiles = [
   ['config.py', '실행 설정'], ['utils.py', '공통 함수'],
 ]
 
+function toolName(trial: Trial) {
+  if (trial.codeboarding) return 'CodeBoarding 구조 문서'
+  return trial.condition === 'baseline' ? '코드 지도 + 코드 뷰어' : 'SeeTheVibe'
+}
+
+function ToolIntro({ trial }: { trial: Trial }) {
+  return <section className="tool-intro">
+    <h2>검토 도구 · {toolName(trial)}</h2>
+    {trial.condition === 'baseline'
+      ? <p>먼저 파일 목록에서 코드를 읽습니다. 사전 설문 후에는 이 탭에서 <b>구조도와 소스 코드</b>를 살펴봅니다.</p>
+      : <p>먼저 이 탭에서 <b>지도의 파일 이름을 눌러 코드</b>를 읽습니다. 사전 설문 후에는 ‘입력 추적하기’로 실행값도 확인할 수 있어요.</p>}
+  </section>
+}
+
 function ProjectIntro({ name, trial, onNext, pending, error }: {
   name: string; trial: Trial; onNext: () => void; pending?: boolean; error?: string
 }) {
@@ -106,23 +121,32 @@ function ProjectIntro({ name, trial, onNext, pending, error }: {
       <code>comibear/<strong>{name}</strong></code><span>실험용 사본</span>
     </div>
     <p>{example.summary}</p>
-    {trial.comprehension && ready && <div className="trial-goal">
-      <strong>{trial.paired ? `전체 10문항 · 프로젝트 ${trial.task} · ${trial.task === 'A' ? '1~5' : '6~10'}번` : '단일 프로젝트 · 5문항'}</strong>
-      코드 탐색 1분 → 사전 1문항 → Agent 작업 검토 3분 30초 → 사후 4문항
-      <span>Agent가 작성한 코드와 실행 결과를 살펴봅니다. 코드를 직접 수정할 필요는 없습니다.</span>
-    </div>}
+    {trial.comprehension && ready && <section className="study-plan">
+      <h2>{trial.paired ? `전체 10문항 · ${trial.task === 'A' ? '첫 번째 프로젝트 (1~5번)' : '두 번째 프로젝트 (6~10번)'}` : '단일 프로젝트 · 5문항'}</h2>
+      <p>미리 준비한 Agent의 설명과 실제 코드가 일치하는지 확인합니다. 직접 수정할 필요는 없습니다.</p>
+      <ol>
+        <li><b>코드 탐색</b>{trial.canFinishExploration ? '최대 1분' : '1분'}</li><li><b>사전 설문</b>1문항</li>
+        <li><b>작업 검토</b>3분 30초</li><li><b>사후 설문</b>4문항</li>
+      </ol>
+    </section>}
     <dl className="project-io">
       <div><dt>입력</dt><dd>{example.input}</dd></div>
       <div><dt>모델</dt><dd>{example.model}</dd></div>
       <div><dt>예측 결과</dt><dd>{example.output}</dd></div>
     </dl>
-    <h2>주요 파일</h2>
-    <ul className="project-files">
-      {projectFiles.map(([file, role]) => <li key={file}><FileCode2 size={15} aria-hidden /><code>{file}</code><span>{role}</span></li>)}
-    </ul>
+    {trial.comprehension && ready && <ToolIntro trial={trial} />}
+    <details open={!trial.comprehension || !ready} className="project-file-list">
+      <summary>주요 파일과 역할</summary>
+      <ul className="project-files">
+        {projectFiles.map(([file, role]) => <li key={file}><FileCode2 size={15} aria-hidden /><code>{file}</code><span>{role}</span></li>)}
+      </ul>
+    </details>
+    {trial.comprehension && ready && <small className="study-privacy">과제 번호와 함께 응답, 실행 내역, 화면 조작 기록이 저장됩니다. 언제든 중단할 수 있습니다.</small>}
     {error && <p role="alert">{error}</p>}
     <footer>
-      {ready ? <span>README와 코드를 1분 동안 자유롭게 살펴보세요.<br />시간이 끝나면 사전 설문으로 자동 이동합니다.</span>
+      {ready ? <span>{trial.canFinishExploration
+        ? '탐색을 마치면 ‘사전 설문으로’를 누르세요.'
+        : 'README와 코드를 자유롭게 살펴보세요.'}<br />1분이 지나면 사전 설문으로 자동 이동합니다.</span>
         : <span>다음 화면에서 지금의 이해도를 묻습니다.<br />사전 설문을 마치면 과제 타이머가 시작됩니다.</span>}
       <button className="button primary" disabled={pending} onClick={onNext}>{ready ? '1분 탐색 시작' : '사전 설문으로'} <ArrowRight size={16} /></button>
     </footer>
@@ -135,6 +159,8 @@ export function Survey({ trial, name }: { trial: Trial; name: string }) {
   const offset = comprehension && trial.paired && task === 'B' ? 5 : 0
   const total = trial.paired ? 10 : 5
   const [intro, setIntro] = useState(before && !trial.exploreSeconds)
+  const [missing, setMissing] = useState(() => [2, 3, 4, 5].map(n => n + offset))
+  const localPost = comprehension && phase === 'after'
   const showIntro = (visible: boolean) => {
     setIntro(visible)
     window.scrollTo(0, 0)
@@ -143,7 +169,7 @@ export function Survey({ trial, name }: { trial: Trial; name: string }) {
   if (phase === 'ready') return <main className="survey-page before">
     <ProjectIntro trial={trial} name={name} pending={pending} error={error} onNext={() => void advance()} />
   </main>
-  if (phase === 'explore' && trial.reading) return <StudyReader code={code} name={name} reading={trial.reading} />
+  if (phase === 'explore' && trial.reading) return <StudyReader trial={trial} name={name} reading={trial.reading} />
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (link) { void advance({ submitted: true }); return }
@@ -153,7 +179,7 @@ export function Survey({ trial, name }: { trial: Trial; name: string }) {
     })
     void advance({ answers })
   }
-  return <main className={`survey-page ${phase}`}>
+  return <main className={`survey-page ${phase}${localPost ? ' local-post' : ''}`}>
     {intro && <ProjectIntro trial={trial} name={name} onNext={() => showIntro(false)} />}
     <article hidden={intro}>
       <header><b>{code}</b><span>{examples[task].title} · <code>{name}</code></span>
@@ -166,9 +192,9 @@ export function Survey({ trial, name }: { trial: Trial; name: string }) {
       {phase === 'done' ? <>
         <h1>{comprehension ? `전체 ${total}문항 중 ${offset + 5}문항을 제출했습니다.` : `과제 ${task}의 응답을 마쳤습니다.`}</h1>
         {trial.nextTask || trial.nextPort ? <>
-          <p>A 작업 폴더를 닫고 다음 과제를 시작해 주세요. B에서도 설문을 포함해 약 {trial.exploreSeconds ? '5분 45초' : '5분 30초'}가 걸립니다.</p>
+          <p>아래 버튼으로 같은 탭에서 B를 이어 가세요. B 소개 화면에서 ‘1분 탐색 시작’을 누르기 전까지 쉴 수 있습니다.</p>
           <a className="button primary" href={trial.nextTask ? '/B/' : `http://127.0.0.1:${trial.nextPort}/`} rel="noreferrer">B 예제 소개로 <ArrowRight size={16} /></a>
-        </> : <p>{task === 'A' ? '진행자에게 완료를 알리고 다음 과제 안내를 기다려 주세요.' : '참여해 주셔서 감사합니다. 진행자에게 완료를 알려 주세요.'}</p>}
+        </> : comprehension ? <p>응답이 저장됐습니다. 이제 이 탭을 닫으셔도 됩니다. 참여해 주셔서 감사합니다.</p> : <p>{task === 'A' ? '진행자에게 완료를 알리고 다음 과제 안내를 기다려 주세요.' : '참여해 주셔서 감사합니다. 진행자에게 완료를 알려 주세요.'}</p>}
       </> : <>
         <h1>{before ? '사용 전 이해도' : comprehension ? 'Agent 작업 이해도와 사용 경험' : '사용 후 경험'}</h1>
         {before ? <>
@@ -176,11 +202,22 @@ export function Survey({ trial, name }: { trial: Trial; name: string }) {
             ? '방금 읽은 README와 코드를 바탕으로 지금 설명할 수 있는 정도에 답해 주세요. 설문을 마치면 3분 30초 동안 과제를 진행합니다.'
             : '예제 소개를 읽고, 코드를 열기 전인 지금 설명할 수 있는 정도에 답해 주세요.'}</p>
           <button className="text-button" disabled={pending} onClick={() => showIntro(true)}><ArrowLeft size={15} />예제 요약 다시 보기</button>
+          {comprehension && <div className="trial-goal before-tool">
+            <strong>제출 후 바로 검토 시작 · {toolName(trial)}</strong>
+            {trial.codeboarding ? '이 탭에서 구조도를 보고 컴포넌트 목록의 파일 이름을 눌러 변경된 코드를 확인하세요.'
+              : trial.condition === 'baseline'
+              ? '이 탭에 파일 지도와 data.py가 열립니다. 지도에서 다른 파일을 눌러 코드도 살펴보세요.'
+              : '다음 화면에서 ‘입력 추적하기’를 눌러 실제 실행값을 확인할 수 있습니다.'}
+            <span>남은 시간은 화면 상단에 표시됩니다. 검토 화면에서 알림음을 켜면 30초 전과 종료 시 소리가 납니다.</span>
+          </div>}
           {!trial.review && <div className="trial-goal"><strong>이번 과제 · 4분</strong>{goals[task]}</div>}
         </> : <p>{comprehension
           ? '방금 검토한 Agent의 코드와 실행 결과를 기준으로 답해 주세요. 확인하지 못한 내용은 ‘잘 모르겠다’를 선택하세요.'
           : '작업을 마치지 못했어도 방금 사용한 화면을 기준으로 답해 주세요.'}</p>}
-        <form onSubmit={submit}>
+        <form onSubmit={submit} onChange={localPost ? e => {
+          const questions = Array.from(e.currentTarget.querySelectorAll('fieldset'))
+          setMissing(questions.flatMap((field, i) => field.querySelector(':checked') ? [] : [offset + i + 2]))
+        } : undefined}>
           {link ? <div className="trial-external">
             <a className="button primary" href={link} target="_blank" rel="noreferrer">Google 설문 열기 <ExternalLink size={16} /></a>
             <p>새 탭에서 과제 코드 <strong>{code}</strong>와 응답 시점 <strong>{before ? '사용 전' : '사용 후'}</strong>을 확인하고 제출한 뒤 돌아오세요.</p>
@@ -200,10 +237,12 @@ export function Survey({ trial, name }: { trial: Trial; name: string }) {
             </>}
             <Scale trial={trial} name="understanding" index={offset + (before ? 1 : 5)} />
           </>}
-          {error && <p role="alert">{error}</p>}
           <footer>
-            <span>{link ? '설문 응답은 Google Forms에 저장됩니다.' : '응답은 연구 서버에 과제 코드와 함께 저장됩니다.'}
-              {before && ' 과제 진행 중 화면 조작 기록이 저장되며, 언제든 참여를 중단할 수 있습니다.'}</span>
+            {error ? <p role="alert">{error}</p> : localPost ? <span role="status">
+              <b>{4 - missing.length} / 4문항 응답</b>　{missing.length === 4 ? '아래까지 스크롤해 네 문항에 모두 답해 주세요.'
+                : missing.length ? `아직 답하지 않은 문항은 ${missing.join(', ')}번입니다.` : '선택한 답을 확인하고 제출해 주세요.'}
+            </span> : <span>{link ? '설문 응답은 Google Forms에 저장됩니다.' : '응답은 연구 서버에 과제 코드와 함께 저장됩니다.'}
+              {before && ' 과제 진행 중 화면 조작 기록이 저장되며, 언제든 참여를 중단할 수 있습니다.'}</span>}
             <button className="button primary" disabled={pending}>{pending ? '저장 중…' : link ? '제출 확인' : before ? comprehension ? '제출하고 Agent 작업 보기' : '과제 시작' : '응답 제출'} <ArrowRight size={16} /></button>
           </footer>
         </form>
@@ -231,7 +270,7 @@ export function StudyBar({ info, trial, busy, dirty, dialog, setDialog }: {
       <span className="trial-name">{info.name}</span>
       <button className="button subtle" onClick={() => setDialog('task')}><ClipboardList size={14} />과제 보기</button>
     </>}
-    {trial.started && <TaskTimer started={trial.started} duration={trial.taskSeconds} reviewOnly={trial.comprehension} />}
+    {trial.comprehension ? <ReviewClock /> : trial.started && <TaskTimer started={trial.started} duration={trial.taskSeconds} />}
     <button className="button primary" disabled={busy} onClick={() => setDialog('finish')}>{trial.comprehension ? '검토 마치기' : '과제 마치기'}</button>
     {dialog === 'task' && <Modal title={trial.code + ' · 과제 안내'} className="example-dialog" onClose={close}>
       <div className="task-notes">

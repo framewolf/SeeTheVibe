@@ -1,5 +1,6 @@
 """Prepare the two controlled agent edits and describe evidence from actual training calls."""
 
+import ast
 import json
 from pathlib import Path
 
@@ -62,18 +63,35 @@ BRIEFS = {
 
 ASSIGNMENTS = {
     "A": dict(
-        task="A", title="센서 데이터의 검증 과정 살펴보기",
+        task="A", title="검증 데이터 80건이 모두 모델에 전달됐을까요?",
         request="데이터를 배치로 묶는 코드를 정리해 줘. 검증 데이터 80건은 모두 평가에 사용해 줘.",
         memo="data.py에서 데이터를 배치로 묶는 부분을 정리했습니다. 검증 데이터 80건이 모두 모델에 전달되도록 했습니다.",
-        goal="검증 데이터가 준비된 뒤 모델에 전달되는 과정과 실제 입력 건수를 확인하세요.",
+        goal="모델이 실제로 받은 검증 데이터의 총 건수와 그 건수를 결정한 코드를 확인하세요.",
     ),
     "B": dict(
-        task="B", title="손글씨 이미지의 검증 과정 살펴보기",
+        task="B", title="학습과 검증 이미지의 밝기 범위가 같을까요?",
         request="이미지를 배치로 묶는 코드를 정리해 줘. 학습과 검증 이미지의 밝기 기준은 같게 유지해 줘.",
         memo="data.py에서 이미지 입력 처리를 정리했습니다. 학습과 검증 이미지 모두 같은 밝기 범위로 모델에 전달됩니다.",
-        goal="검증 이미지가 준비된 뒤 모델에 전달되는 과정과 실제 픽셀 범위를 확인하세요.",
+        goal="모델이 받은 검증 이미지 전체의 픽셀 최댓값과 그 값을 결정한 코드를 확인하세요.",
     ),
 }
+
+
+def assignment(root, task):
+    """Locate the two controlled edits in this participant's post-edit source."""
+    path = "data.py"
+    tree = ast.parse((root / path).read_text(encoding="utf-8"))
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    caller, loader = functions["make_loaders"], functions["make_loader"]
+    call = next(node for node in ast.walk(caller) if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name) and node.func.id == loader.name)
+    return dict(ASSIGNMENTS[task], changes=[
+        dict(path=path, name=caller.name, start=call.lineno, end=call.end_lineno,
+             kind="modified", summary="직접 배치를 만들던 부분을 새 함수 호출로 바꿨습니다."),
+        dict(path=path, name=loader.name, start=loader.lineno, end=loader.end_lineno,
+             kind="added", summary="학습과 검증에 쓸 배치 설정을 여기서 정합니다." if task == "A" else
+             "학습과 검증 이미지의 픽셀을 처리한 뒤 배치로 묶습니다."),
+    ])
 
 
 def prepare_review(root, task, *, comprehension=False):
@@ -122,6 +140,11 @@ def make_loader(name, x, y, cfg):
     (root / "README.md").write_text(project_readme(root.name, task), encoding="utf-8")
     spec = json.loads((root / "components.json").read_text(encoding="utf-8"))
     spec["description"] = brief["goal"]
+    if comprehension and task == "B":
+        # Describe the model without promising a runtime preview in the static document.
+        for component in spec["components"]:
+            if "model.py" in component["files"]:
+                component["description"] = "합성곱으로 이미지 특징을 추출하고 숫자 10개에 대한 점수를 계산합니다."
     (root / "components.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
     analysis = Index(root).build(spec)
     (root / ".codeboarding/analysis.json").write_text(json.dumps(analysis, ensure_ascii=False), encoding="utf-8")

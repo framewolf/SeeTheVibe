@@ -82,6 +82,11 @@ def trial_rows(directory):
         elapsed = None
         if "finished" in state:
             elapsed = (datetime.fromisoformat(state["finished"]) - datetime.fromisoformat(state["started"])).total_seconds()
+        explore_s = explore_early = None
+        if "exploreFinished" in state:
+            end = datetime.fromisoformat(state["exploreFinished"])
+            explore_s = (end - datetime.fromisoformat(state["exploreStarted"])).total_seconds()
+            explore_early = end < datetime.fromisoformat(state["exploreEnds"])
         events = [event for log in (path.parent / "logs").glob("*.jsonl") for event in read(log)]
         yield dict(
             code=state["participant"] + "-" + state["task"], participant=state["participant"], task=state["task"],
@@ -96,6 +101,8 @@ def trial_rows(directory):
             runs_recorded=sum(e["type"] == "record" for e in events),
             replay_steps=sum(e["type"] == "step" for e in events),
             input_comparisons=sum(e["type"] == "input-comparison" for e in events),
+            explore_s=explore_s, explore_early=explore_early,
+            baseline_view=state.get("baselineView"),
         )
 
 

@@ -4,9 +4,46 @@ KAIST AI618 팀 12 프로젝트입니다.
 
 CodeBoarding 다이어그램으로 코드 구조를 탐색하고, 선택한 코드에 대해 AI에게 질문하거나 수정을 요청하는 로컬 도구입니다.
 
-**[Agent 작업 이해도 연구 · 10문항, 약 14분](user-study/README.md)**
+## 사용자 평가 시작하기
 
-설치와 빌드 후 `.venv/bin/python user_study.py P00`으로 [전체 리허설](http://127.0.0.1:7630/)을 시작합니다. 두 프로젝트에서 같은 방식으로 준비한 Agent의 대화, 코드와 실제 실행 결과를 검토합니다. 하나는 CodeBoarding과 VS Code, 다른 하나는 SeeTheVibe를 사용합니다. 프로젝트마다 1분 탐색 후 사전 1문항, 3분 30초 검토 후 사후 4문항에 같은 탭에서 답합니다. 참가자가 직접 코드를 고칠 필요는 없습니다. `P01`부터 본 실험용입니다.
+**[진행자용 설치·운영 안내](user-study/README.md)** · **[참가자용 안내](user-study/participant.md)**
+
+참가자는 브라우저 한 탭에서 센서 데이터와 손글씨 이미지 프로젝트를 차례로 검토합니다. CodeBoarding 구조 문서와 SeeTheVibe를 한 번씩 사용해 Agent가 바꾼 코드가 모델 입력에 어떤 영향을 주는지 확인합니다. 총 10문항이며 약 14분이 걸립니다. 두 조건 모두 VS Code, API 키, Google 설문 없이 진행합니다.
+
+### 처음 설치하고 끝까지 연습하기
+
+macOS 또는 Linux에서 Git, Python 3.12, Node.js 22.12 이상과 npm을 준비하세요. 두 예제와 구조도가 저장소에 포함되어 있습니다. 아래 명령은 설치부터 연습용 서버 실행까지 이어집니다.
+
+```bash
+git clone --branch geonwoo --single-branch https://github.com/framewolf/SeeTheVibe.git
+cd SeeTheVibe
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm --prefix web ci
+npm --prefix web run build
+.venv/bin/python user_study.py P00
+```
+
+1. 터미널에 주소가 출력될 때까지 기다린 뒤 같은 컴퓨터에서 [평가 화면](http://127.0.0.1:7630/)을 엽니다. 터미널은 열어 둡니다.
+2. **1분 탐색 시작**을 누르고 코드를 읽습니다. 준비되면 **사전 설문으로**를 누릅니다. 1분이 지나면 자동으로 이동합니다.
+3. 사전 1문항을 제출하면 최대 3분 30초 동안 검토합니다. **Agent가 변경한 코드**에서 수정·추가한 행을 눌러 코드를 확인합니다. **검토 마치기 → 사용 후 설문으로**를 누르고 사후 4문항을 제출합니다.
+4. **B 예제 소개로**를 누르고 두 번째 과제를 진행합니다. **전체 10문항 중 10문항을 제출했습니다**가 보이면 완료입니다.
+
+### 본 실험과 결과 확인
+
+`P00`은 집계에서 제외됩니다. 한 사람씩 진행할 때는 이전 탭을 닫고 터미널에서 Ctrl+C로 서버를 종료한 뒤, 저장소 루트에서 다음 참가자 번호로 실행하세요. 7~8명은 `P01`부터 `P07` 또는 `P08`까지 서로 다른 번호를 사용합니다.
+
+```bash
+.venv/bin/python user_study.py P01
+```
+
+실험이 끝나면 다음 명령으로 과제별 CSV를 만듭니다. 한 참가자에게 A와 B 두 행이 있고 모두 `phase=done`인지 확인하세요.
+
+```bash
+.venv/bin/python analyze_log.py --trials study-data --output study-data/summary.csv
+```
+
+기록을 이어가려면 같은 실행 명령에 `--resume`을 붙입니다. [도구 배정, 새 리허설, 포트 변경과 결과 해석](user-study/README.md)은 진행자만 확인하세요. 아래 일반 예제와 데모 서버는 평가에 필요하지 않습니다.
 
 ## 분류 예제 두 개로 시작하기
 

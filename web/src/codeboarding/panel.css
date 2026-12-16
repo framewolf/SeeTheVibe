@@ -1,0 +1,23 @@
+.cb-document { container-type: inline-size; color: #253451; }
+.cb-content { overflow: auto; word-break: keep-all; overflow-wrap: anywhere; }
+.cb-content h2, .cb-content h3 { margin: 0; font-size: 16px; }
+.cb-content h3 { font-size: 14px; }
+.cb-content p { margin: 6px 0; color: #53607a; line-height: 1.6; }
+.cb-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cb-overview, .cb-components { padding: 16px 20px; }
+.cb-overview { border-bottom: 1px solid var(--line); }
+.cb-overview img { display: block; margin: 14px auto; width: 100%; max-height: 38vh; }
+.cb-components h2 { margin-bottom: 8px; }
+.cb-components article { padding: 11px 0; border-top: 1px solid var(--line); }
+.cb-components .button { font: 600 13px var(--code-font); color: #254e9c; background: #f4f7ff; border-color: #d2dcf1; }
+.cb-components summary { font-size: 12px; color: #425883; cursor: pointer; }
+.cb-components .text-button { display: block; padding: 4px 12px; font: 12px var(--code-font); color: #254e9c; }
+.modal.cb-large { width: min(96vw, 1080px); }
+.cb-large img { display: block; width: 100%; min-width: 610px; max-height: 62vh; }
+.cb-large .modal-heading + div { overflow: auto; }
+@container (min-width: 880px) {
+  .cb-content { display: grid; grid-template-columns: 1.1fr 1fr; height: 100%; }
+  .cb-overview { border-bottom: 0; border-right: 1px solid var(--line); }
+  .cb-overview img { max-height: calc(100dvh - 320px); }
+  .cb-components { overflow: auto; }
+}

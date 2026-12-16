@@ -166,7 +166,7 @@ type Props = {
   program?: Program; onProgram: (program: Program) => void;
   guide: ReactNode;
   run: Run | null; step: number; outside: boolean; recording: boolean; error: string; attached: string[]; follow: boolean;
-  onFollow: () => void; onStep: (step: number) => void; onRecord: () => void; onAttach: (item: StepItem) => void; onShowEverywhere: () => void;
+  onFollow: () => void; onStep: (step: number) => void; onRecord: () => void; onAttach?: (item: StepItem) => void; onShowEverywhere: () => void;
 }
 
 /** Keep the first and last time each function runs, so that playback does not sit through every repetition of a loop. */
@@ -235,7 +235,9 @@ export function RunPanel({ run, step, guide, outside, recording, error, attached
     onProgram={onProgram} onPause={() => setPlaying(false)} onStep={onStep} />
   const record = run?.canRun && <button className={`button ${run.available && !run.stale ? 'subtle' : 'primary'}`} disabled={recording} onClick={() => { setPlaying(false); onRecord() }}
     title={run.available ? `Run ${program} again and replace this recording` : undefined}>
-    <RotateCw size={13} className={recording ? 'spinning' : ''} />{recording ? 'Running…' : run.available ? 'Run again' : 'Run and record'}
+    <RotateCw size={13} className={recording ? 'spinning' : ''} />
+    {onAttach ? (recording ? 'Running…' : run.available ? 'Run again' : 'Run and record')
+      : (recording ? '기록 중…' : run.available ? '다시 실행' : '입력 추적하기')}
   </button>
   if (!run || !run.available || !event) {
     return <section className="run-panel" aria-label="Replay">
@@ -279,8 +281,8 @@ export function RunPanel({ run, step, guide, outside, recording, error, attached
       </span>
       <span className="panel-spacer" />
       {!follow && <button className="button subtle" title="Show the code of each step" onClick={onFollow}><Code2 size={13} />Show code</button>}
-      <button className="button attach-button" disabled={isAttached || !event.indexed} title={isAttached ? 'Added to the chat' : '현재 단계의 실행값과 코드를 채팅에 첨부'}
-        onClick={() => { setPlaying(false); onAttach(item) }}><Paperclip size={13} />Ask about this</button>
+      {onAttach && <button className="button attach-button" disabled={isAttached || !event.indexed} title={isAttached ? 'Added to the chat' : '현재 단계의 실행값과 코드를 채팅에 첨부'}
+        onClick={() => { setPlaying(false); onAttach(item) }}><Paperclip size={13} />Ask about this</button>}
       {record}
     </div>
     {error && <p className="run-notice error" role="alert"><AlertCircle size={14} />{error}</p>}
@@ -309,9 +311,9 @@ export function RunPanel({ run, step, guide, outside, recording, error, attached
       {event.linesTruncated && <p className="run-hint">호출이 길어 앞부분의 값만 기록했어요.</p>}
       {outside && <p className="run-hint">{event.indexed ? <>{event.file} is not in this view of the map. <button className="text-button" onClick={onShowEverywhere}>Show all files</button></> : <>{event.file} is not on the map.</>}</p>}
     </div>
-    <div className="run-console" aria-label="Printed output"><h3>Printed so far · 지금까지 출력</h3>
+    {(onAttach || printed.length > 0) && <div className="run-console" aria-label="Printed output"><h3>Printed so far · 지금까지 출력</h3>
       <pre ref={printout}>{printed.length ? printed.map((chunk, index) => <span key={index} className={`${chunk.stream} ${chunk.event === event.id ? 'now' : ''}`}>{chunk.text}</span>) : <span className="value-type">Nothing yet</span>}</pre>
-    </div>
+    </div>}
     <section className="run-bar" aria-label="Replay controls">
       <button className="icon-button" aria-label="Previous step" title="Previous step (,)" disabled={step <= 0} onClick={() => go(step - 1)}><StepBack size={15} /></button>
       <button className="icon-button run-play" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (K)' : 'Play (K)'} onClick={togglePlay}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>

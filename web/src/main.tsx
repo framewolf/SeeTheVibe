@@ -9,11 +9,15 @@ import { ContextDialog } from './ContextPanel'
 import { attachmentIds, CONTEXT_FILES, useAgentContext } from './agentContext'
 import { Modal } from './Modal'
 import { GraphPanel } from './GraphPanel'
+import { CodeBoardingPanel } from './CodeBoardingPanel'
 import { PaneDivider } from './PaneDivider'
 import { QuickStart, hasSeenOnboarding, rememberOnboarding } from './QuickStart'
 import { startStudy, track } from './log'
-import { StudyBar, Survey, type StudyDialog } from './StudyPanel'
+import { StudyBar, Survey, ReviewEnded, type StudyDialog } from './StudyPanel'
+import { TimedReview } from './ReviewTimer'
+import { ReadingControls, readingHint } from './StudyReader'
 import { ReviewTools, type ReviewView } from './ReviewTools'
+import { editLines } from './ReviewBriefing'
 import { BaselineGuide } from './BaselineGuide'
 import { indexRun, overlayAt } from './runOverlay'
 import { RunPanel } from './RunPanel'
@@ -40,8 +44,14 @@ function watchLayout(update: () => void) {
 function App({ workspace }: { workspace: WorkspaceInfo }) {
   const [info, setInfo] = useState(workspace)
   const baseline = info.trial?.condition === 'baseline'
+  const baselineReview = baseline && !!info.trial?.comprehension
+  const codeboarding = info.trial?.codeboarding
+  const legacyBaseline = baseline && !baselineReview
+  const reading = info.trial?.reading
+  const mapAndSource = !!reading || baselineReview
+  const scripted = mapAndSource || (info.trial?.comprehension && info.mode === 'demo')
   const [graph, setGraph] = useState<Graph | null>(null)
-  const [location, setLocation] = useState(OVERVIEW)
+  const [location, setLocation] = useState<GraphLocation>(mapAndSource && !codeboarding ? { scope: 'root', level: 'files' } : OVERVIEW)
   const [selected, setSelected] = useState<{ item: Item; location: GraphLocation } | null>(null)
   const [graphState, setGraphState] = useState({ loading: true, error: '' })
   const [revision, setRevision] = useState(0)
@@ -65,7 +75,7 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
   const [quickStart, setQuickStart] = useState(() => !workspace.trial && !workspace.review && !hasSeenOnboarding('guide'))
   const [attachmentTip, setAttachmentTip] = useState(() => !!workspace.trial || !!workspace.review || !hasSeenOnboarding('shortcut'))
   const [reviewView, setReviewView] = useState<ReviewView>(workspace.review ? 'intro' : null)
-  const [studyDialog, setStudyDialog] = useState<StudyDialog>(workspace.trial && !workspace.review ? 'task' : null)
+  const [studyDialog, setStudyDialog] = useState<StudyDialog>(workspace.trial && !workspace.review && !reading ? 'task' : null)
   const [notice, setNotice] = useState('')
   const [mobilePanel, setMobilePanel] = useState('map')
   const inlineGuide = useSyncExternalStore(watchLayout, () => singlePane.matches)
@@ -106,7 +116,11 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
     else setJump(null)
     if (!force && (doc || savingPath.current === ref.path || applyingPath.current === ref.path)) return
     try {
-      const source = await api<Source>(`source?${new URLSearchParams({ path: ref.path })}`)
+      // During exploration only the saved pre-review files exist in this view.
+      if (reading && !Object.hasOwn(reading.files, ref.path)) throw new Error('탐색할 수 없는 파일입니다.')
+      const source = reading
+        ? { path: ref.path, content: reading.files[ref.path], version: '', stale: false }
+        : await api<Source>(`source?${new URLSearchParams({ path: ref.path })}`)
       if (request !== fileRequest.current) return
       setDocs(previous => ({ ...previous, [ref.path]: { ...source, original: source.content } }))
       setSourceState({ loading: false, error: '' })
@@ -114,6 +128,16 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
       if (request === fileRequest.current) setSourceState({ loading: false, error: errorMessage(error) })
     }
   }
+
+  const openReadme = (background = false) => void openFile({ path: 'README.md', start: 0, end: 0, name: '' }, false, background)
+  const openChange = (ref: Reference) => {
+    setReviewView(null)
+    void openFile(ref)
+  }
+  useEffect(() => {
+    if (reading) openReadme(true)
+    else if (baselineReview && !codeboarding) void openFile({ path: 'data.py', start: 0, end: 0, name: '' }, false, true)
+  }, [reading, baselineReview, codeboarding])
 
   useEffect(() => {
     let current = true
@@ -166,6 +190,10 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
   const step = Math.max(0, Math.min(requestedStep, (run?.events?.length || 1) - 1))
   const call = runMode && run?.available ? run.events[step] : undefined
   const caller = call && call.parent !== null ? run!.events[call.parent] : undefined
+  const editMarks = useMemo<RunMark[]>(() => info.review?.changes?.flatMap(ref =>
+    Array.from({ length: ref.end - ref.start + 1 }, (_, i) => ({
+      path: ref.path, line: ref.start + i, kind: 'edit' as const,
+    }))) ?? [], [info.review])
   const runMarks = useMemo<RunMark[]>(() => call ? [
     ...(caller && call.site ? [{ path: caller.file, line: call.site, kind: 'site' as const }] : []),
     { path: call.file, line: call.line, kind: 'current' as const },
@@ -283,7 +311,7 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
     if (item.kind === 'component' && item.scope) track('navigate', { scope: item.scope, level: 'files' })
     if (item.kind === 'component' && item.scope) {
       setLocation({ scope: item.scope, level: 'files' })
-    } else if (!baseline && (item.kind === 'file' || item.kind === 'symbol') && item.file) {
+    } else if (!legacyBaseline && (item.kind === 'file' || item.kind === 'symbol') && item.file) {
       const ref = item.kind === 'symbol' ? item.refs[0] : { path: item.file, start: 1, end: 1, name: item.title }
       if (ref) void openFile(ref)
     }
@@ -489,14 +517,19 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>('#workspace-map .react-flow__node')?.focus({ preventScroll: true }))
   }
 
-  return <div className={`application${baseline ? ' static-study' : ''}${info.trial ? ' trial-app' : ''}`}>
+  return <div className={`application${legacyBaseline ? ' static-study' : ''}${info.trial ? ' trial-app' : ''}${mapAndSource ? ' study-explore' : ''}`}>
     <header className="app-header">
-      <div className="identity"><span className="brand-mark"><Blocks size={20} strokeWidth={2.1} /></span><span>{baseline ? '코드 지도' : 'SeeTheVibe'}</span></div>
+      <div className="identity">{codeboarding ? <span>CodeBoarding</span> : <><span className="brand-mark"><Blocks size={20} strokeWidth={2.1} /></span><span>{baseline ? '코드 지도' : 'SeeTheVibe'}</span></>}</div>
       <ChevronRight size={14} className="header-divider" />
       {info.review && <ReviewTools info={info} brief={info.review} view={reviewView} onView={setReviewView} run={run}
         busy={runState.recording || saving || applying || pending} dirty={dirty} {...runState}
-        onRecord={() => showReviewStep()} onJump={showReviewStep} />}
-      {info.trial ? <StudyBar info={info} trial={info.trial} dialog={studyDialog} setDialog={setStudyDialog}
+        onRecord={() => showReviewStep()} onJump={showReviewStep} onOpenChange={openChange} />}
+      {reading ? <>
+        <strong className="trial-code">{info.trial?.code}</strong>
+        <span className="trial-name">{info.name}</span>
+        <button className="button subtle" onClick={() => openReadme()}>README 열기</button>
+        <ReadingControls remainingMs={reading.remainingMs} canFinish={info.trial?.canFinishExploration} />
+      </> : info.trial ? <StudyBar info={info} trial={info.trial} dialog={studyDialog} setDialog={setStudyDialog}
         dirty={dirty} busy={runState.recording || saving || applying || pending} /> :
         info.review ? null : example ? <ExamplePicker info={info} disabled={runState.recording || saving || applying || pending}
         onStart={() => {
@@ -506,18 +539,32 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
           void openFile(info.initial)
         }} /> :
         <div className="workspace-name" title={info?.analysis}><FolderCode size={16} />{info?.name || 'Workspace'}</div>}
-      {!baseline && <div className="header-actions">
+      {!baseline && !scripted && <div className="header-actions">
         <button className="icon-button" aria-label="Reload CodeBoarding map" title="Reload CodeBoarding map" onClick={() => void reload()} disabled={reloading || pending || applying}><RefreshCw size={16} className={reloading ? 'spinning' : ''} /></button>
         <button className="icon-button" aria-label="Workspace help" title="Workspace help" onClick={() => { track('help'); setHelp(true) }}><CircleHelp size={17} /></button>
       </div>}
     </header>
-    {!baseline && <nav className="mobile-nav" aria-label="Workspace panes">
+    {reading && <div className="explore-instructions">
+      <b>지도에서 파일 이름을 누르면 코드가 열립니다.</b>
+      <span>데이터가 모델로 전달되는 과정을 살펴보세요. {readingHint(info.trial?.canFinishExploration)}</span>
+    </div>}
+    {info.trial?.comprehension && info.review && <div className="explore-instructions review-focus">
+      <b>검토 목표</b><span>{info.review.goal}</span>
+      {info.review.changes?.map(edit => <button key={edit.name} onClick={() => openChange(edit)}>
+        <FileDiff size={14} aria-hidden />{edit.kind === 'added' ? '추가' : '수정'} · {edit.path} {editLines(edit)}
+      </button>)}
+    </div>}
+    {!legacyBaseline && <nav className="mobile-nav" aria-label="Workspace panes">
       {([['map', 'Architecture'], ['source', 'Source'], ['chat', 'Assistant']] as const)
-        .filter(([tab]) => tab !== 'source' || hasSource)
-        .map(([tab, label]) => <button key={tab} aria-pressed={mobilePanel === tab} onClick={() => { if (tab === 'source') context.close(); setMobilePanel(tab) }}>{label}</button>)}
+        .filter(([tab]) => (tab !== 'source' || hasSource) && (tab !== 'chat' || !mapAndSource))
+        .map(([tab, label]) => <button key={tab} aria-pressed={mobilePanel === tab} onClick={() => { if (tab === 'source') context.close(); setMobilePanel(tab) }}>
+          {mapAndSource ? (tab === 'map' ? (codeboarding ? '구조도와 목록' : '파일 지도') : '코드 보기') : label}
+        </button>)}
     </nav>}
     <main className="workbench" data-mobile={mobilePanel} data-layout={layout} data-resizing={resizing || undefined} style={paneStyles}>
-      <GraphPanel staticOnly={baseline} context={context} onContext={openContext} graph={graph} location={graphLocation}
+      {codeboarding && info.trial
+        ? <CodeBoardingPanel task={info.trial.task} graph={graph} error={graphState.error} onOpen={ref => void openFile(ref)} />
+        : <GraphPanel staticOnly={legacyBaseline} scripted={scripted} context={context} onContext={openContext} graph={graph} location={graphLocation}
         selected={selected && (selected.location === CONTEXT_FILES) === context.enabled ? selected.item : null} attached={annotations.map(entry => entry.item.id)}
         onLocation={navigate} onSelect={select} onClearSelection={() => setSelected(null)} onAttach={item => attach(item, selected?.location)}
         onToggleAttachment={toggleAttachment} onOpen={ref => void openFile(ref)} expanded={mapExpanded} onExpand={setMapExpanded}
@@ -527,23 +574,24 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
         {runMode && <RunPanel key={program} program={example && !info.review ? program : undefined} onProgram={chooseProgram}
           run={run} step={step} guide={inlineGuide && guide} outside={!!overlay?.outside} attached={annotations.map(entry => entry.item.id)} {...runState}
           follow={follow} onFollow={() => { track('follow', { on: true }); setFollow(true) }}
-          onStep={setStep} onRecord={() => void recordRun()} onAttach={item => attach(example ? { ...item, program } : item)}
+          onStep={setStep} onRecord={() => void recordRun()} onAttach={scripted ? undefined : item => attach(example ? { ...item, program } : item)}
           onShowEverywhere={() => navigate({ scope: 'root', level: 'files' })} />}
-      </GraphPanel>
-      {baseline && info.trial && info.review && <BaselineGuide trial={info.trial} brief={info.review} location={graphLocation}
+      </GraphPanel>}
+      {legacyBaseline && info.trial && info.review && <BaselineGuide trial={info.trial} brief={info.review} location={graphLocation}
         selectedFile={selected?.item.kind === 'file' ? selected.item.file : graphLocation.file}
         onNavigate={navigate} onFinish={() => setStudyDialog('finish')} />}
       {layout === 'editor' && <PaneDivider left="map" right="source" label="Resize Architecture and Source"
         onResize={resizePanes} onResizing={setResizing} />}
       {hasSource && <Suspense fallback={<section id="workspace-source" className="panel source-panel" aria-label="Source editor"><div className="empty-source" role="status">Loading editor…</div></section>}>
-        <SourcePanel active={active} docs={docs} tabs={tabs} jump={jump} saving={saving} marks={runMarks} readOnly={info.trial?.comprehension} {...sourceState}
-          onOpen={ref => void openFile(ref)} onClose={closeFile} onSave={() => void save()} onChange={updateDraft} onAttach={attachFile} onReload={reloadFile} />
+        <SourcePanel active={active} docs={docs} tabs={tabs} jump={jump} saving={saving} marks={[...editMarks, ...runMarks]} readOnly={info.trial?.comprehension} {...sourceState}
+          onOpen={ref => void openFile(ref)} onClose={closeFile} onSave={() => void save()} onChange={updateDraft} onAttach={scripted ? undefined : attachFile} onReload={mapAndSource ? undefined : reloadFile} />
       </Suspense>}
-      {!baseline && <><PaneDivider key={layout} left={layout === 'editor' ? 'source' : 'map'} right="chat"
+      {!baseline && !reading && <><PaneDivider key={layout} left={layout === 'editor' ? 'source' : 'map'} right="chat"
         label={layout === 'editor' ? 'Resize Source and Assistant' : 'Resize Architecture and Assistant'}
         onResize={resizePanes} onResizing={setResizing} />
       {!inlineGuide && guide}
       <ChatPanel context={context} dirty={dirty} onContext={openContext} info={info} annotations={annotations} turns={turns} pending={pending} changes={changes}
+        hasRecording={run?.available}
         showAttachmentTip={attachmentTip} onDismissAttachmentTip={dismissAttachmentTip}
         onRemove={removeAttachment}
         onNote={(id, note) => setAnnotations(previous => previous.map(entry => entry.item.id === id ? { ...entry, note } : entry))}
@@ -581,11 +629,20 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
 
 const root = createRoot(document.getElementById('root')!)
 api<WorkspaceInfo>('workspace').then(workspace => {
-  if (workspace.trial) document.title = workspace.trial.code + ' · ' + workspace.name + ' · 코드 탐색 연구'
+  if (workspace.trial) {
+    document.documentElement.lang = 'ko'
+    document.title = workspace.trial.code + ' · ' + workspace.name + ' · 코드 탐색 연구'
+  }
+  const trial = workspace.trial
+  if (trial?.phase === 'explore' && trial.reading && trial.comprehension && trial.condition === 'ours') {
+    root.render(<App workspace={workspace} />)
+    return
+  }
   if (workspace.trial && workspace.trial.phase !== 'task') {
     root.render(<Survey trial={workspace.trial} name={workspace.name} />)
     return
   }
   if (workspace.studyLog) startStudy(workspace.replay, workspace.trial)
-  root.render(<App workspace={workspace} />)
+  const app = <App workspace={workspace} />
+  root.render(workspace.trial?.comprehension ? <TimedReview trial={workspace.trial} ended={<ReviewEnded trial={workspace.trial} />}>{app}</TimedReview> : app)
 }).catch(error => root.render(<p role="alert">{errorMessage(error)}</p>))
