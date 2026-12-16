@@ -5,18 +5,21 @@ KAIST AI618 팀 12 프로젝트입니다.
 CodeBoarding 다이어그램으로 코드 구조를 탐색하고, 선택한 코드에 대해 AI에게 질문하거나 수정을 요청하는 로컬 도구입니다.
 
 **[Agent 변경 검토 · 15분 이내 사용자 연구](user-study/README.md)**
-아래 의존성 설치와 빌드를 마치고 `python user_study.py P00 --preview`로 [두 과제를 미리 볼 수 있습니다](http://127.0.0.1:7630/). Agent의 메모와 실제 모델 입력을 비교하고, 코드를 고친 뒤 같은 입력이 어떻게 변하는지 확인합니다. `python user_study.py P00`으로 전체 실험을 연습하고, `python user_study.py P01`으로 참가자 세션을 시작합니다. 두 조건 모두 1분 동안 README와 코드를 읽은 뒤 사전 설문에 답하고 3분 30초 동안 변경을 검토합니다. 실험용 오류는 별도 작업본에만 적용됩니다.
+아래 의존성 설치와 빌드를 마치고 `.venv/bin/python user_study.py P00 --preview`로 [두 과제를 미리 볼 수 있습니다](http://127.0.0.1:7630/). Agent의 메모와 실제 모델 입력을 비교하고, 코드를 고친 뒤 같은 입력이 어떻게 변하는지 확인합니다. `.venv/bin/python user_study.py P00`으로 전체 실험을 연습하고, `.venv/bin/python user_study.py P01`으로 참가자 세션을 시작합니다. 두 조건 모두 1분 동안 README와 코드를 읽은 뒤 사전 설문에 답하고 3분 30초 동안 변경을 검토합니다. 실험용 오류는 별도 작업본에만 적용됩니다.
 
 ## 분류 예제 두 개로 시작하기
 
-Python 3.10 이상과 Node.js 22.12 이상을 사용합니다. 두 예제의 Python 의존성은 같아서 한 번만 설치하면 됩니다. 두 저장소를 바탕으로 실험용 과제와 한국어 코드 지도를 포함했습니다. 센서 예제의 기본 샘플 수와 학습률은 각각 400과 0.01로 조정했습니다.
+Python 3.12와 Node.js 22.12 이상을 권장합니다. 두 예제와 사용자 연구는 저장소 루트의 `.venv`를 함께 사용합니다. 두 저장소를 바탕으로 실험용 과제와 한국어 코드 지도를 포함했습니다. 센서 예제의 기본 샘플 수와 학습률은 각각 400과 0.01로 조정했습니다.
 
 ```bash
-python3 -m pip install -r examples/tabular-classifier/requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 npm --prefix web ci
 npm --prefix web run build
-python3 server.py --examples --demo
+.venv/bin/python server.py --examples --demo
 ```
+
+위 명령은 macOS와 Linux 기준입니다. `.venv/bin/python`을 직접 사용하면 셸에서 환경을 활성화할 필요가 없습니다. 터미널에서 `python train.py`를 직접 실행하려면 저장소 루트에서 먼저 `source .venv/bin/activate`를 실행하세요. 일반 워크스페이스의 실행 환경은 기존 설정을 유지합니다.
 
 | 예제 열기 | 확인할 내용 | 원본 |
 |---|---|---|

@@ -22,6 +22,16 @@ DIST = APP_DIR / "web" / "dist"
 CLASSIFIERS = ("tabular-classifier", "digits-classifier")
 
 
+def classifier_python(override=None):
+    """Use the repository environment for bundled examples, including study copies."""
+    if override:
+        # Make relative paths usable from a participant folder. Resolving the
+        # python symlink would bypass the virtual environment.
+        return os.path.abspath(override) if os.path.dirname(override) else override
+    local = APP_DIR / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return str(local) if local.is_file() else sys.executable
+
+
 class ClassifierExample:
     """Only the bundled workspaces and their two fixed commands are selectable from the browser."""
 
@@ -246,12 +256,13 @@ def main():
     parser.add_argument("--demo", action="store_true", help="Use the local demo even if an OpenAI key is configured.")
     parser.add_argument("--run", default="", metavar="COMMAND", help="Script and arguments to record as a run, relative to the workspace, such as \"main.py --epochs 20\".")
     parser.add_argument("--trace", type=Path, help="Path of the recorded run. Defaults to .seethevibe/trace.json in the workspace.")
-    parser.add_argument("--python", default=sys.executable, help="Interpreter that executes recorded runs.")
+    parser.add_argument("--python", help="Interpreter for recorded runs. Bundled examples prefer the project .venv.")
     parser.add_argument("--run-limit", type=int, default=300, metavar="SECONDS", help="Longest recorded run in seconds; 0 removes the limit.")
     parser.add_argument("--no-replay", action="store_true", help="Hide the run replay, for example as the baseline condition of a study.")
     parser.add_argument("--study-log", type=Path, metavar="FOLDER", help="Record interaction events of each browser session in this folder.")
     parser.add_argument("--study-log-messages", action="store_true", help="Also record the text of chat messages in the study log.")
     args = parser.parse_args()
+    args.python = classifier_python(args.python) if args.examples else (args.python or sys.executable)
     if args.examples and (args.analysis or args.trace or args.run):
         parser.error("--examples selects its own maps, traces and programs.")
     root = args.workspace or APP_DIR.parent / "CodeBoarding"

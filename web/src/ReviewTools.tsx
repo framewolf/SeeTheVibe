@@ -12,16 +12,16 @@ type Props = {
   onRecord: () => void; onJump: (step: number) => void
 }
 
-function WorkFolder({ path }: { path: string }) {
-  const [status, setStatus] = useState('경로 복사')
+function CopyField({ title, label, value }: { title: string; label: string; value: string }) {
+  const [status, setStatus] = useState(label)
   const copy = async () => {
-    try { await navigator.clipboard.writeText(path); setStatus('복사됨') }
-    catch { setStatus('경로를 직접 선택해 주세요') }
+    try { await navigator.clipboard.writeText(value); setStatus('복사됨') }
+    catch { setStatus('아래 내용을 직접 복사하세요') }
   }
   return <div className="trial-path">
-    <strong>내 작업 폴더</strong>
+    <strong>{title}</strong>
     <button className="text-button" onClick={copy}>{status === '복사됨' ? <Check size={14} /> : <Copy size={14} />}{status}</button>
-    <code>{path}</code>
+    <code>{value}</code>
   </div>
 }
 
@@ -105,6 +105,9 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
   const trial = info.trial
   const project = trial ? `${trial.code} · ${info.name}` : `미리보기 · ${brief.task === 'A' ? '센서 데이터' : '손글씨 이미지'}`
   const baseline = trial?.condition === 'baseline'
+  const terminalStep = trial?.trainCommand
+    ? '실행 명령을 복사해 터미널에서 실행하세요. 출력문이나 디버거를 써도 됩니다.'
+    : <>작업 폴더에서 <code>python train.py</code>를 실행하세요. 필요하면 출력문이나 디버거를 사용하세요.</>
   const report = view === 'report' && run?.available
   const close = () => onView(null)
   const blocked = busy || dirty || !run?.canRun
@@ -143,11 +146,12 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
           <div className="review-memo"><strong><Bot size={18} />Agent 작업 메모 <small>실험용 시나리오</small></strong><p>{brief.memo}</p></div>
           <ol className="review-steps">
             <li><b>예상하기</b><span>{brief.question}</span></li>
-            <li><b>확인하기</b><span>{baseline ? <>작업 폴더에서 <code>python train.py</code>를 실행하세요. 필요하면 출력문이나 디버거를 사용하세요.</> : '입력 추적하기를 눌러 실제 데이터와 모델 호출을 확인하세요.'}</span></li>
+            <li><b>확인하기</b><span>{baseline ? terminalStep : '입력 추적하기를 눌러 실제 데이터와 모델 호출을 확인하세요.'}</span></li>
             <li><b>다시 검증하기</b><span>원인이 된 부분을 고치고 저장한 뒤 다시 실행하세요. 데이터 분할과 배치 크기는 유지하세요.</span></li>
           </ol>
           <details><summary>막혔을 때 볼 힌트</summary>{brief.hint}</details>
-          {trial?.folder && <WorkFolder path={trial.folder} />}
+          {trial?.folder && <CopyField title="내 작업 폴더" label="경로 복사" value={trial.folder} />}
+          {trial?.trainCommand && <CopyField title="터미널에서 학습 실행" label="실행 명령 복사" value={trial.trainCommand} />}
           {!baseline && <small>{info.mode === 'demo' ? '채팅은 예시 답변을 제공합니다. 실행값은 실제 코드에서 기록합니다.' :
             '채팅 시 질문, 첨부 코드와 실행 정보, 최근 대화가 OpenAI로 전송됩니다.'}</small>}
         </>}

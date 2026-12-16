@@ -6,13 +6,13 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
-import sys
 from threading import Lock
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from agent import Agent
-from server import APP_DIR, CLASSIFIERS, DIST, ClassifierExample, Server, Session
+from server import APP_DIR, CLASSIFIERS, DIST, ClassifierExample, Server, Session, classifier_python
 from review import BRIEFS, READING_FILES, SCENARIO, prepare_review
 from study import StudyLog
 from workspace import RequestError
@@ -79,6 +79,7 @@ class Trial:
         self.baseline = condition(participant, task) == "baseline"
         self.folder = args.data.resolve() / participant / task
         self.root = self.folder / self.name
+        self.python = args.python
         self.path = self.folder / "session.json"
         self.lock = Lock()
         self.paired = not args.task
@@ -128,12 +129,15 @@ class Trial:
                                    files={name: (self.root / name).read_text(encoding="utf-8") for name in READING_FILES})
             state = self.state
         phase = state["phase"]
+        command = None
+        if phase == "task" and self.baseline and os.name == "posix":
+            command = f"cd {shlex.quote(str(self.root))} && {shlex.join([self.python, 'train.py'])}"
         return dict(**self.labels, phase=phase, code=self.code, questions=self.questions,
                     reading=reading, taskSeconds=TASK_SECONDS if self.timed_reading else 240,
                     exploreSeconds=EXPLORE_SECONDS if self.timed_reading else None,
                     started=state.get("started"), review=bool(self.review),
                     nextTask=self.paired and phase == "done" and self.labels["task"] == "A",
-                    folder=str(self.root) if phase == "task" else None, link=self.links.get(phase))
+                    folder=str(self.root) if phase == "task" else None, trainCommand=command, link=self.links.get(phase))
 
     def advance(self, body):
         with self.lock:
@@ -208,9 +212,10 @@ def main():
     parser.add_argument("--forms", type=Path, help="JSON containing the prefilled Google Forms links.")
     parser.add_argument("--data", type=Path, default=DATA)
     parser.add_argument("--port", type=int, default=7630)
-    parser.add_argument("--python", default=sys.executable)
+    parser.add_argument("--python", help="Interpreter for both study conditions. Prefers the project .venv.")
     parser.add_argument("--agent", action="store_true", help="Use OpenAI for the SeeTheVibe condition.")
     args = parser.parse_args()
+    args.python = classifier_python(args.python)
     if args.preview and (args.participant != "P00" or args.task or args.resume or args.forms):
         parser.error("미리보기는 P00 --preview로 여세요. 참가자 설문과 별도로 저장합니다.")
     args.run_limit = 300
