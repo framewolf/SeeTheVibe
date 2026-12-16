@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowUp, ArrowUpRight, FileCode2, ScanEye, ChevronRight, CircleHelp, FileDiff, MessageSquare, MousePointer2, RotateCcw, Plus, Sparkles, X } from 'lucide-react'
 import Markdown from 'react-markdown'
+import { AgentRecord } from './ReviewBriefing'
 import { ContextPanel } from './ContextPanel'
 import type { AgentContext } from './agentContext'
 import { ItemIcon } from './GraphPanel'
@@ -25,6 +26,7 @@ export function ChatPanel({ info, annotations, turns, pending, changes, showAtta
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const previewing = context.editing
+  const scripted = info?.trial?.comprehension && info.mode === 'demo'
   const previous = turns.at(-1)
   const [usePrevious, setUsePrevious] = useState(true)
   useEffect(() => { if (!previewing) setUsePrevious(true) }, [previewing])
@@ -49,13 +51,19 @@ export function ChatPanel({ info, annotations, turns, pending, changes, showAtta
     <div className="panel-heading">
       <span className="heading-icon agent-heading-icon"><Sparkles size={17} /></span><h1>Assistant</h1><span className="panel-spacer" />
       {previewing ? <button className="button subtle" onClick={context.close}><X size={14} />채팅으로</button> :
-      <button className="icon-button" title="New conversation" aria-label="New conversation" disabled={pending || (!turns.length && !draft)} onClick={reset}><Plus size={18} /></button>}
+      !scripted && <button className="icon-button" title="New conversation" aria-label="New conversation" disabled={pending || (!turns.length && !draft)} onClick={reset}><Plus size={18} /></button>}
     </div>
-    <div className="chat-model"><span className={`model-dot ${info?.mode === 'openai' ? 'live' : ''}`} /><span>{info?.model || 'Loading workspace'}</span></div>
+    <div className="chat-model"><span className={`model-dot ${info?.mode === 'openai' ? 'live' : ''}`} /><span>{scripted ? 'Agent 작업 기록 · 읽기 전용' : info?.model || 'Loading workspace'}</span></div>
     {previewing ? <ContextPanel context={context} dirty={dirty} pending={pending} annotations={annotations}
       onRemove={onRemove} /> :
     <div className="chat-thread" ref={scroll} aria-live="polite" aria-label="Conversation">
-      {turns.length === 0 && <div className="welcome">
+      {scripted && info.trial && info.review && <>
+        <AgentRecord trial={info.trial} brief={info.review} />
+        <div className="review-instructions"><strong>검토 순서</strong>
+          <p>상단에서 <b>입력 추적하기</b>를 누르고 실행값과 해당 코드를 비교하세요. 검토 후 <b>검토 마치기</b>를 누르면 사후 4문항이 열려요.</p>
+        </div>
+      </>}
+      {!scripted && turns.length === 0 && <div className="welcome">
         <div className="welcome-mark"><Sparkles size={25} strokeWidth={1.6} /></div>
         <h2>어떤 코드가 궁금하세요?</h2>
         <p>지도에서 파일이나 함수를 첨부하세요. Agent Context에서 어떤 코드가 함께 전송되는지 볼 수 있어요.</p>
@@ -110,12 +118,14 @@ export function ChatPanel({ info, annotations, turns, pending, changes, showAtta
       </div>)}</div>}
       {note && <div className="note-editor"><label htmlFor="annotation-note">Note for this attachment</label><textarea id="annotation-note" rows={2} placeholder="어떤 부분을 살펴볼까요?" maxLength={1000} value={note.note} onChange={event => onNote(note.item.id, event.target.value)} /><button className="text-button" type="button" onClick={() => { onReveal(note); setEditing(null) }}>Locate on map <ChevronRight size={13} /></button></div>}
       </>}
-      {reuse && <div className="previous-question"><RotateCcw size={14} />이전 질문<button type="button" className="text-button" onClick={() => { setUsePrevious(false); compose.current?.focus() }}>새 질문 작성</button></div>}
-      <div className="compose-input"><textarea ref={compose} value={value} maxLength={4000} rows={3} aria-label="Message assistant" placeholder="질문하거나 코드 수정을 요청하세요…" onChange={event => { if (previewing) setUsePrevious(false); setDraft(event.target.value) }}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } }} />
-        <div className="compose-bottom"><span>{pending ? '응답 대기 중…' : 'Enter로 전송'}</span><button className={reuse ? 'button primary' : 'send-button'} aria-label={reuse ? '다시 질문하기' : 'Send message'} type="submit" disabled={!value.trim() || !canSend}>{reuse && '다시 질문하기'}<ArrowUp size={18} /></button></div>
-      </div>
-      <div className="chat-footnote"><CircleHelp size={13} />{info?.mode === 'demo' ? '로컬 데모 · 예제 응답만 제공해요' : '저장된 코드 발췌와 첨부 정보, 최근 대화를 OpenAI로 보내요.'}</div>
+      {!scripted && <>
+        {reuse && <div className="previous-question"><RotateCcw size={14} />이전 질문<button type="button" className="text-button" onClick={() => { setUsePrevious(false); compose.current?.focus() }}>새 질문 작성</button></div>}
+        <div className="compose-input"><textarea ref={compose} value={value} maxLength={4000} rows={3} aria-label="Message assistant" placeholder="질문하거나 코드 수정을 요청하세요…" onChange={event => { if (previewing) setUsePrevious(false); setDraft(event.target.value) }}
+          onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } }} />
+          <div className="compose-bottom"><span>{pending ? '응답 대기 중…' : 'Enter로 전송'}</span><button className={reuse ? 'button primary' : 'send-button'} aria-label={reuse ? '다시 질문하기' : 'Send message'} type="submit" disabled={!value.trim() || !canSend}>{reuse && '다시 질문하기'}<ArrowUp size={18} /></button></div>
+        </div>
+        <div className="chat-footnote"><CircleHelp size={13} />{info?.mode === 'demo' ? '로컬 데모 · 예제 응답만 제공해요' : '저장된 코드 발췌와 첨부 정보, 최근 대화를 OpenAI로 보내요.'}</div>
+      </>}
     </form>
   </section>
 }

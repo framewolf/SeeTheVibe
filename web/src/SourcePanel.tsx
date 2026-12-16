@@ -110,7 +110,8 @@ export function SourceExcerpt({ excerpt, line }: { excerpt: Excerpt; line?: numb
   return <div ref={mount} className="source-excerpt" />
 }
 
-function CodeEditor({ doc, jump, marks, onChange, onCursor }: {
+function CodeEditor({ doc, jump, marks, onChange, onCursor, readOnly = false }: {
+  readOnly?: boolean;
   doc: Document; jump: Jump | null; marks: RunMark[]; onChange: (value: string) => void; onCursor: (line: number, col: number) => void;
 }) {
   const mount = useRef<HTMLDivElement>(null)
@@ -124,6 +125,7 @@ function CodeEditor({ doc, jump, marks, onChange, onCursor }: {
     const editor = new EditorView({
       state: EditorState.create({ doc: source.content,
         extensions: [basicSetup, EditorView.lineWrapping, theme, runMarks, ...(language ? [language.create(source.path)] : []),
+          EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly),
           EditorView.contentAttributes.of({ 'aria-label': 'Source code editor', spellcheck: 'false' }),
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(tr => tr.annotation(Transaction.userEvent) === 'external')) {
@@ -163,13 +165,14 @@ function CodeEditor({ doc, jump, marks, onChange, onCursor }: {
 }
 
 type Props = {
+  readOnly?: boolean
   active: string | null; docs: Record<string, Document>; tabs: string[]; jump: Jump | null;
   saving: boolean; loading: boolean; error: string; marks: RunMark[];
   onOpen: (ref: Reference) => void; onClose: (path: string) => void; onSave: () => void;
   onChange: (path: string, value: string) => void; onAttach: () => void; onReload: () => void;
 }
 
-export default function SourcePanel({ active, docs, tabs, jump, saving, loading, error, marks, onOpen, onClose, onSave, onChange, onAttach, onReload }: Props) {
+export default function SourcePanel({ active, docs, tabs, jump, saving, loading, error, marks, onOpen, onClose, onSave, onChange, onAttach, onReload, readOnly }: Props) {
   const doc = active ? docs[active] : undefined
   const [cursor, setCursor] = useState({ line: 1, col: 1 })
   const dirty = !!doc && doc.original !== doc.content
@@ -179,7 +182,8 @@ export default function SourcePanel({ active, docs, tabs, jump, saving, loading,
     <div className="panel-heading">
       <span className="heading-icon"><Code2 size={18} /></span><h1>Source</h1><span className="panel-spacer" />
       <button className="icon-button" aria-label="Reload file from disk" title="Reload file from disk" disabled={!active || saving || loading} onClick={onReload}><RotateCcw size={15} /></button>
-      <button className="button subtle save-button" disabled={!dirty || saving} onClick={onSave} title="Save (Ctrl+S / ⌘S)"><Save size={14} />{saving ? 'Saving…' : 'Save'}</button>
+      {readOnly ? <span className="trial-name">읽기 전용</span> :
+        <button className="button subtle save-button" disabled={!dirty || saving} onClick={onSave} title="Save (Ctrl+S / ⌘S)"><Save size={14} />{saving ? 'Saving…' : 'Save'}</button>}
     </div>
     <div className="editor-tabs" aria-label="Open files">
       {tabs.map(file => <div key={file} className={`editor-tab ${active === file ? 'active' : ''}`}>
@@ -194,7 +198,7 @@ export default function SourcePanel({ active, docs, tabs, jump, saving, loading,
     {error && <div className="editor-alert error" role="alert"><AlertCircle size={15} />{error}</div>}
     {doc?.stale && <div className="editor-alert"><AlertCircle size={15} />분석 이후 코드가 바뀌어 표시된 줄 번호가 다를 수 있어요.</div>}
     <div className="source-body">
-      {doc ? <CodeEditor key={doc.path} doc={doc} jump={jump} marks={marks.filter(mark => mark.path === doc.path)} onChange={value => onChange(doc.path, value)} onCursor={(line, col) => setCursor({ line, col })} />
+      {doc ? <CodeEditor key={doc.path} doc={doc} readOnly={readOnly} jump={jump} marks={marks.filter(mark => mark.path === doc.path)} onChange={value => onChange(doc.path, value)} onCursor={(line, col) => setCursor({ line, col })} />
         : <div className="empty-source"><FileCode2 size={29} /><strong>{loading ? '파일을 여는 중…' : '소스 코드 열기'}</strong><span>지도에서 파일이나 함수를 선택하세요.</span></div>}
     </div>
     <div className="editor-status"><span>{doc ? `${dirty ? 'Unsaved changes' : 'UTF-8'} · ${language}` : 'No file open'}</span>{doc && <span>Ln {cursor.line}, Col {cursor.col}</span>}</div>

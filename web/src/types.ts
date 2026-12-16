@@ -1,4 +1,5 @@
 export type Level = 'components' | 'files' | 'symbols'
+export type QuizQuestion = { prompt: string; options: string[] }
 export type Reference = { path: string; start: number; end: number; name: string }
 export type NodeItem = {
   id: string; title: string; detail: string; refs: Reference[]; kind: 'component' | 'file' | 'symbol';
@@ -22,8 +23,9 @@ export type Trial = {
   exploreSeconds?: number; taskSeconds?: number
   reading?: { remainingMs: number; files: Record<string, string> }
   started?: string | null; nextPort?: number | null; nextTask?: boolean; review?: boolean
-  questions: { title: string; understanding: string; tracing: string; interface: string; obstacle: string;
-    hint: string; ratings: string[]; notTried: string }
+  comprehension?: boolean; paired?: boolean; output?: string
+  questions: { title?: string; understanding: string; tracing?: string; interface: string; obstacle?: string;
+    hint?: string; ratings: string[]; notTried?: string; quiz?: Record<'runtime' | 'cause', QuizQuestion> }
 }
 export type WorkspaceInfo = {
   trial?: Trial
@@ -75,7 +77,7 @@ export type Run = {
   durationMs: number; events: RunEvent[]; sources: Record<string, Record<string, string>>; trimmed: boolean; comparison: Comparison | null; output: RunOutput[]; images: string[]; totals: RunTotal[]; dropped: number;
 }
 
-export type ReviewBrief = { task: 'A' | 'B'; title: string; goal: string; memo: string; question: string; hint: string; reflect: string }
+export type ReviewBrief = { task: 'A' | 'B'; title: string; goal: string; memo: string; request?: string; question?: string; hint?: string; reflect?: string }
 export type InputBatch = {
   available: number; received: number; sizes: number[]; steps: number[]; epoch: number
   sourceMax?: number; maximum?: number; minimum?: number; sourceImage?: string; image?: string

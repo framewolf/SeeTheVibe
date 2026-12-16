@@ -74,6 +74,7 @@ def trial_rows(directory):
             continue
         before = state.get("before", {}).get("understanding")
         after = state.get("after", {})
+        scores = state.get("scores", {})
         post = after.get("understanding")
         obstacle = after.get("obstacle", "")
         if obstacle.lstrip().startswith(("=", "+", "-", "@")):
@@ -85,8 +86,12 @@ def trial_rows(directory):
         yield dict(
             code=state["participant"] + "-" + state["task"], participant=state["participant"], task=state["task"],
             condition=state["condition"], scenario=state.get("scenario", "legacy"), survey=state["survey"], agent=state["agent"], phase=state["phase"],
-            q1_before=before, q2_tracing=after.get("tracing"), q3_interface=after.get("interface"),
-            q4_obstacle=obstacle, q5_after=post, change=post - before if before and post else None,
+            q1_before=before, q2_runtime=after.get("runtime"), q3_cause=after.get("cause"),
+            q4_interface=after.get("interface") if scores else None, q5_after=post,
+            q2_correct=scores.get("runtime"), q3_correct=scores.get("cause"), quiz_total=scores.get("total"),
+            change=post - before if before and post else None,
+            q2_tracing=after.get("tracing"), q3_interface=after.get("interface") if not scores else None,
+            q4_obstacle=obstacle,
             elapsed_s=elapsed, replay_opened=any(e["type"] == "run-mode" and e.get("shown") for e in events),
             runs_recorded=sum(e["type"] == "record" for e in events),
             replay_steps=sum(e["type"] == "step" for e in events),

@@ -64,3 +64,16 @@
   .review-path button, .review-ranges button { flex-wrap: wrap; font-size: 12px; }
   .review-ranges, .review-kicker { flex-wrap: wrap; }
 }
+
+.agent-record { display: grid; gap: 8px; min-width: 0; line-height: 1.55; word-break: keep-all; }
+.agent-record > div { min-width: 0; border-radius: 10px; background: #f6f6fa; padding: 10px 14px; }
+.agent-record > div:nth-child(2) { background: #f2eefc; }
+.agent-record > div:last-child { background: #29263c; color: #f5f4ff; }
+.agent-record strong { display: flex; gap: 7px; align-items: center; font-size: 13px; }
+.agent-record strong small { color: inherit; font-weight: 450; opacity: .78; margin-left: auto; }
+.agent-record p, .review-instructions p { font-size: 13px; margin: 4px 0 0; }
+.agent-record pre { color: #efeaff; margin: 6px 0 0; font: 12px/1.6 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-instructions { margin-top: 13px; line-height: 1.6; word-break: keep-all; }
+.review-instructions strong { color: var(--violet-ink); }
+.chat-thread .agent-record > div { padding: 9px 10px; }
+.chat-thread .agent-record pre { font-size: 11.5px; }

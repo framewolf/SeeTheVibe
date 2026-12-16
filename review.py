@@ -6,6 +6,7 @@ from pathlib import Path
 from indexer import Index
 
 SCENARIO = "agent-review-v2"
+COMPREHENSION = "agent-comprehension-v3"
 READING_FILES = ("README.md", "train.py", "data.py", "model.py", "utils.py", "config.py", "evaluate.py")
 DESCRIPTIONS = {
     "A": "기계 한 대에서 측정한 센서값 20개로 기계의 상태를 예측합니다. "
@@ -59,7 +60,23 @@ BRIEFS = {
 }
 
 
-def prepare_review(root, task):
+ASSIGNMENTS = {
+    "A": dict(
+        task="A", title="센서 데이터의 검증 과정 살펴보기",
+        request="데이터를 배치로 묶는 코드를 정리해 줘. 검증 데이터 80건은 모두 평가에 사용해 줘.",
+        memo="data.py에서 데이터를 배치로 묶는 부분을 정리했습니다. 검증 데이터 80건이 모두 모델에 전달되도록 했습니다.",
+        goal="검증 데이터가 준비된 뒤 모델에 전달되는 과정과 실제 입력 건수를 확인하세요.",
+    ),
+    "B": dict(
+        task="B", title="손글씨 이미지의 검증 과정 살펴보기",
+        request="이미지를 배치로 묶는 코드를 정리해 줘. 학습과 검증 이미지의 밝기 기준은 같게 유지해 줘.",
+        memo="data.py에서 이미지 입력 처리를 정리했습니다. 학습과 검증 이미지 모두 같은 밝기 범위로 모델에 전달됩니다.",
+        goal="검증 이미지가 준비된 뒤 모델에 전달되는 과정과 실제 픽셀 범위를 확인하세요.",
+    ),
+}
+
+
+def prepare_review(root, task, *, comprehension=False):
     """Only modify a fresh participant copy. Rebuild its index before the first edit."""
     def replace(file, old, new):
         path = root / file
@@ -68,8 +85,7 @@ def prepare_review(root, task):
             raise ValueError(f"{file} 원본이 달라 실험용 변경을 적용할 수 없습니다.")
         path.write_text(content.replace(old, new), encoding="utf-8")
 
-    brief = BRIEFS[task]
-    issue = ISSUES[task]
+    brief = (ASSIGNMENTS if comprehension else BRIEFS)[task]
     replace("config.py", "epochs: int = " + ("30" if task == "A" else "60"), "epochs: int = 1")
     # A separate call for each split lets Replay show the validation locals, even
     # when the last pass through the original loop processed the test set.
@@ -88,14 +104,20 @@ def make_loader(name, x, y, cfg):
     dataset = TensorDataset(torch.from_numpy({value}), torch.from_numpy(y))
     return DataLoader(dataset, batch_size=cfg.batch_size, shuffle=(name == "train"){option})''')
 
-    notes = (f"# {task} · {brief['title']}\n\n{brief['goal']}\n\n"
-             f"**Agent 작업 메모 · 실험용**\n\n> {brief['memo']}\n\n"
-             f"**보고된 증상 · {issue['title']}**\n\n{issue['symptom']}\n\n"
-             f"{brief['question']}\n\n"
-             "학습을 한 회 실행해 확인하세요. 원인이 된 입력 처리만 수정하고 저장한 뒤 다시 실행해 "
-             "어떤 값이 달라졌는지 설명해 보세요. 데이터 분할과 배치 크기는 유지하세요.\n\n"
-             f"**재검증 기준**\n\n{issue['check']}\n\n"
-             "터미널에서는 `python train.py`를 실행합니다.\n")
+    notes = f"# {task} · {brief['title']}\n\n{brief['goal']}\n\n"
+    if comprehension:
+        notes += (f"**요청**\n\n> {brief['request']}\n\n**Agent 응답 · 실험용**\n\n> {brief['memo']}\n\n"
+                  "변경된 코드와 실행 결과를 검토하세요. 직접 수정할 필요는 없습니다. "
+                  "검토를 마치면 브라우저에서 ‘검토 마치기’를 눌러 설문에 답하세요.\n")
+    else:
+        issue = ISSUES[task]
+        notes += (f"**Agent 작업 메모 · 실험용**\n\n> {brief['memo']}\n\n"
+                  f"**보고된 증상 · {issue['title']}**\n\n{issue['symptom']}\n\n"
+                  f"{brief['question']}\n\n"
+                  "학습을 한 회 실행해 확인하세요. 원인이 된 입력 처리만 수정하고 저장한 뒤 다시 실행해 "
+                  "어떤 값이 달라졌는지 설명해 보세요. 데이터 분할과 배치 크기는 유지하세요.\n\n"
+                  f"**재검증 기준**\n\n{issue['check']}\n\n"
+                  "터미널에서는 `python train.py`를 실행합니다.\n")
     (root / "TASK.md").write_text(notes, encoding="utf-8")
     (root / "README.md").write_text(project_readme(root.name, task), encoding="utf-8")
     spec = json.loads((root / "components.json").read_text(encoding="utf-8"))

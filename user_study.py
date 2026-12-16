@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from agent import Agent
 from server import APP_DIR, CLASSIFIERS, DIST, ClassifierExample, Server, Session, classifier_python
-from review import BRIEFS, READING_FILES, SCENARIO, prepare_review
+from review import ASSIGNMENTS, BRIEFS, COMPREHENSION, READING_FILES, SCENARIO, prepare_review
 from study import StudyLog
 from workspace import RequestError
 
@@ -24,6 +24,28 @@ PHASES = ("ready", "explore", "before", "task", "after", "done")
 EXPLORE_SECONDS = 60
 TASK_SECONDS = 210
 FORM = APP_DIR / "user-study" / "CreateStudyForm.gs"
+SCALES = {
+    "understanding": "현재 프로젝트에서 데이터가 준비되어 모델에 전달되기까지의 과정을 설명할 수 있다.",
+    "interface": "사용한 도구에서 Agent가 변경한 코드와 관련된 정보를 직관적으로 찾을 수 있었다.",
+    "ratings": ["전혀 그렇지 않다", "그렇지 않다", "보통이다", "그렇다", "매우 그렇다"],
+}
+# Answer keys are one-based, like the response values, and never sent to the browser.
+QUIZ = {
+    "A": {
+        "runtime": ("실제 검증 과정에서 모델에 전달된 데이터는 총 몇 건인가요?",
+                    ["16건", "64건", "80건", "240건", "잘 모르겠다"], 2),
+        "cause": ("현재 코드에서 검증 데이터가 모델에 전달되는 방식을 가장 정확하게 설명한 것은 무엇인가요?",
+                  ["모든 검증 데이터가 전달된다.", "일부 데이터가 무작위로 제거된다.",
+                   "마지막 배치가 설정된 크기보다 작으면 제외된다.", "모델의 정확도에 따라 데이터가 제외된다.", "잘 모르겠다."], 3),
+    },
+    "B": {
+        "runtime": ("실제 검증 과정에서 모델에 전달된 이미지의 전체 픽셀 최댓값은 얼마인가요?",
+                    ["0.0625", "0.5", "1", "16", "잘 모르겠다"], 1),
+        "cause": ("현재 코드에서 검증 이미지의 픽셀 값은 어떻게 처리되나요?",
+                  ["학습 이미지와 동일하게 한 번만 정규화된다.", "정규화가 중복으로 적용된다.",
+                   "정규화가 전혀 적용되지 않는다.", "모델의 예측 결과에 따라 정규화된다.", "잘 모르겠다."], 2),
+    },
+}
 
 
 def now():
@@ -84,12 +106,18 @@ class Trial:
         self.lock = Lock()
         self.paired = not args.task
         self.links = form_links(args.forms, self.code)
-        self.questions = json.JSONDecoder().raw_decode(FORM.read_text(encoding="utf-8").split("const SURVEY = ", 1)[1])[0]
         self.labels = dict(participant=participant, task=task, condition=condition(participant, task))
-        settings = dict(**self.labels, project=self.name, survey="google" if self.links else "local",
-                        agent="off" if self.baseline else "openai" if args.agent else "demo")
         if args.resume:
             self.state = json.loads(self.path.read_text(encoding="utf-8"))
+            scenario = self.state.get("scenario")
+        else:
+            scenario = SCENARIO if self.links else COMPREHENSION
+        self.comprehension = scenario == COMPREHENSION
+        settings = dict(**self.labels, project=self.name, survey="google" if self.links else "local",
+                        agent="off" if self.baseline else "openai" if args.agent else "demo")
+        if self.comprehension and (self.baseline or not args.agent):
+            settings["agent"] = "scripted"
+        if args.resume:
             if any(self.state.get(key) != value for key, value in settings.items()):
                 raise ValueError("참가자, 과제, 설문 방식과 에이전트 설정을 처음과 동일하게 지정하세요.")
         else:
@@ -98,10 +126,23 @@ class Trial:
             version = subprocess.check_output(["git", "-C", str(APP_DIR), "rev-parse", "HEAD"], text=True).strip()
             self.folder.mkdir(parents=True)
             checkout(self.name, self.root, version)
-            prepare_review(self.root, task)
-            self.save(dict(**settings, revision=version, phase="ready", scenario=SCENARIO, created=now()))
-        self.timed_reading = self.state.get("scenario") == SCENARIO
-        self.review = BRIEFS[task] if self.timed_reading or self.state.get("scenario") == "agent-review-v1" else None
+            if self.comprehension:
+                # The one-minute shared reading precedes the agent's edit to data.py.
+                (self.folder / "data-before.txt").write_bytes((self.root / "data.py").read_bytes())
+            prepare_review(self.root, task, comprehension=self.comprehension)
+            self.save(dict(**settings, revision=version, phase="ready", scenario=scenario, created=now()))
+        self.timed_reading = scenario in (SCENARIO, COMPREHENSION)
+        if self.comprehension:
+            self.questions = SCALES
+            self.review = ASSIGNMENTS[task]
+            if "output" not in self.state:
+                # Run the controlled example before starting the participant's clock.
+                output = subprocess.check_output([self.python, "-B", "train.py"], cwd=self.root,
+                                                 text=True, timeout=args.run_limit or None)
+                self.save({**self.state, "output": output.strip()})
+        else:
+            self.questions = json.JSONDecoder().raw_decode(FORM.read_text(encoding="utf-8").split("const SURVEY = ", 1)[1])[0]
+            self.review = BRIEFS[task] if self.timed_reading or scenario == "agent-review-v1" else None
         if not self.review:  # Keep the original questions when resuming a pre-review study.
             self.questions.update(
                 title="코드 탐색과 기능 구현 경험 설문",
@@ -125,14 +166,24 @@ class Trial:
                 if left.total_seconds() <= 0:
                     self.save({**self.state, "phase": "before"})
                 else:
-                    reading = dict(remainingMs=round(left.total_seconds() * 1000),
-                                   files={name: (self.root / name).read_text(encoding="utf-8") for name in READING_FILES})
+                    files = {name: (self.root / name).read_text(encoding="utf-8") for name in READING_FILES}
+                    if self.comprehension:
+                        files["data.py"] = (self.folder / "data-before.txt").read_text(encoding="utf-8")
+                    reading = dict(remainingMs=round(left.total_seconds() * 1000), files=files)
             state = self.state
         phase = state["phase"]
         command = None
         if phase == "task" and self.baseline and os.name == "posix":
             command = f"cd {shlex.quote(str(self.root))} && {shlex.join([self.python, 'train.py'])}"
-        return dict(**self.labels, phase=phase, code=self.code, questions=self.questions,
+        questions = self.questions
+        if self.comprehension and phase == "after":
+            questions = {**questions, "quiz": {
+                key: dict(prompt=prompt, options=options)
+                for key, (prompt, options, _) in QUIZ[self.labels["task"]].items()
+            }}
+        return dict(**self.labels, phase=phase, code=self.code, questions=questions,
+                    comprehension=self.comprehension, paired=self.paired,
+                    output=state.get("output") if phase == "task" else None,
                     reading=reading, taskSeconds=TASK_SECONDS if self.timed_reading else 240,
                     exploreSeconds=EXPLORE_SECONDS if self.timed_reading else None,
                     started=state.get("started"), review=bool(self.review),
@@ -157,7 +208,12 @@ class Trial:
                 updates[phase] = {"confirmed": now()}
             else:
                 values = body.get("answers")
-                fields = ("understanding",) if phase == "before" else ("tracing", "interface", "obstacle", "understanding")
+                if phase == "before":
+                    fields = ("understanding",)
+                elif self.comprehension:
+                    fields = ("runtime", "cause", "interface", "understanding")
+                else:
+                    fields = ("tracing", "interface", "obstacle", "understanding")
                 if not isinstance(values, dict) or set(values) != set(fields):
                     raise RequestError("모든 문항에 답해 주세요.")
                 for key, value in values.items():
@@ -167,8 +223,13 @@ class Trial:
                     elif key == "tracing" and value == "NA":
                         continue
                     elif type(value) is not int or not 1 <= value <= 5:
-                        raise RequestError("점수는 1~5 중에서 골라 주세요.")
+                        raise RequestError("각 문항에서 보기 하나를 골라 주세요.")
                 updates[phase] = dict(**values, submitted=now())
+                if self.comprehension and phase == "after":
+                    scores = {key: int(values[key] == answer)
+                              for key, (_, _, answer) in QUIZ[self.labels["task"]].items()}
+                    updates["scores"] = dict(**scores, total=sum(scores.values()),
+                                             change=values["understanding"] - self.state["before"]["understanding"])
             if phase == "before":
                 updates["started"] = now()
             if phase == "after":
@@ -209,7 +270,7 @@ def main():
     parser.add_argument("task", nargs="?", choices=TASKS, help="Omit to run A then B with one command.")
     parser.add_argument("--preview", action="store_true", help="Try both reviews with SeeTheVibe as P00, without surveys.")
     parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--forms", type=Path, help="JSON containing the prefilled Google Forms links.")
+    parser.add_argument("--forms", type=Path, help="Use the legacy v2 Google Forms study instead of the local comprehension study.")
     parser.add_argument("--data", type=Path, default=DATA)
     parser.add_argument("--port", type=int, default=7630)
     parser.add_argument("--python", help="Interpreter for both study conditions. Prefers the project .venv.")
@@ -243,7 +304,7 @@ def main():
             server.serve_forever()
     except KeyboardInterrupt:
         return 0
-    except (OSError, KeyError, ValueError, TypeError, subprocess.CalledProcessError) as exc:
+    except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 
 

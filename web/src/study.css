@@ -65,6 +65,26 @@
 .trial-ratings b { font-size: 18px; }
 .trial-ratings input:checked + span, .trial-ratings label:hover span { border-color: var(--violet); background: var(--violet-wash); color: var(--violet-ink); }
 .trial-ratings input:focus-visible + span { outline: 2px solid var(--violet); }
+.survey-progress { display: flex; gap: 5px; margin: 14px 0; }
+.survey-progress span { flex: 1; height: 5px; border-radius: 5px; background: #eceaf3; }
+.survey-progress span:nth-child(6) { margin-left: 8px; }
+.survey-progress .submitted { background: #6744cb; }
+.survey-progress .current { background: #b9a5f2; }
+.quiz-options { display: grid; clear: both; gap: 4px; font-size: 13px; }
+.quiz-options.runtime { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
+.quiz-options label {
+  border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px; color: #524b63;
+}
+.quiz-options.runtime label { justify-content: center; padding: 9px 3px; }
+.quiz-options input { accent-color: var(--violet); margin: 0; flex: none; }
+.quiz-options label:hover { background: #f8f6fe; }
+.quiz-options label:has(input:checked) { background: var(--violet-wash); border-color: var(--violet); color: var(--violet-ink); font-weight: 600; }
+.quiz-options label:focus-within { outline: 2px solid var(--violet); outline-offset: 1px; }
+.survey-page.after:has(.quiz-options) article { padding-block: 14px; }
+.survey-page.after:has(.quiz-options) p { margin-bottom: 4px; }
+.survey-page.after:has(.quiz-options) .survey-progress { margin-block: 10px; }
+.project-intro .trial-goal { font-size: 13px; }
 .trial-check { display: flex; align-items: center; gap: 5px; margin-top: 12px; cursor: pointer; font-size: 14px; }
 .trial-check input { accent-color: var(--violet); }
 .trial-external p { margin: 12px 0; }
@@ -80,6 +100,9 @@
   .survey-page header { flex-wrap: wrap; }
 }
 @media (max-width: 610px) {
+  .quiz-options.runtime { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .quiz-options.runtime label:last-child { grid-column: 1 / -1; }
+  .quiz-options label { padding: 9px; }
   .survey-page.before article { padding: 18px; }
   .project-io, .project-files { grid-template-columns: 1fr; gap: 6px; }
   .project-io div { display: grid; grid-template-columns: 70px 1fr; align-items: baseline; }

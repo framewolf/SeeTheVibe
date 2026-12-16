@@ -536,7 +536,7 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
       {layout === 'editor' && <PaneDivider left="map" right="source" label="Resize Architecture and Source"
         onResize={resizePanes} onResizing={setResizing} />}
       {hasSource && <Suspense fallback={<section id="workspace-source" className="panel source-panel" aria-label="Source editor"><div className="empty-source" role="status">Loading editor…</div></section>}>
-        <SourcePanel active={active} docs={docs} tabs={tabs} jump={jump} saving={saving} marks={runMarks} {...sourceState}
+        <SourcePanel active={active} docs={docs} tabs={tabs} jump={jump} saving={saving} marks={runMarks} readOnly={info.trial?.comprehension} {...sourceState}
           onOpen={ref => void openFile(ref)} onClose={closeFile} onSave={() => void save()} onChange={updateDraft} onAttach={attachFile} onReload={reloadFile} />
       </Suspense>}
       {!baseline && <><PaneDivider key={layout} left={layout === 'editor' ? 'source' : 'map'} right="chat"

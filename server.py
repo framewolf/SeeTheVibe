@@ -146,6 +146,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError("과제 진행 중에만 사용할 수 있어요.", 403)
             if trial.baseline and (method != "GET" or route not in ("/api/workspace", "/api/graph")):
                 raise RequestError("이 과제에서는 정적 지도만 사용할 수 있어요.", 403)
+            if trial.comprehension and route in ("/api/save", "/api/apply"):
+                raise RequestError("검토 중에는 Agent가 작성한 코드를 읽기만 할 수 있어요.", 403)
         example = None
         if self.session.examples:
             name = trial.name if trial else self.headers.get("X-SeeTheVibe-Example", CLASSIFIERS[0])
