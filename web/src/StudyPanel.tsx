@@ -77,7 +77,7 @@ const examples = {
   },
 }
 
-const projectFiles = [
+export const projectFiles = [
   ['train.py', '학습 실행'], ['evaluate.py', '모델 평가'],
   ['data.py', '데이터 준비'], ['model.py', '신경망 정의'],
   ['config.py', '실행 설정'], ['utils.py', '공통 함수'],
@@ -183,8 +183,12 @@ export function Survey({ trial, name }: { trial: Trial; name: string }) {
   </main>
 }
 
-export function StudyBar({ info, trial, busy, dirty }: { info: WorkspaceInfo; trial: Trial; busy: boolean; dirty: boolean }) {
-  const [dialog, setDialog] = useState<'task' | 'finish' | null>(info.review ? null : 'task')
+export type StudyDialog = 'task' | 'finish' | null
+
+export function StudyBar({ info, trial, busy, dirty, dialog, setDialog }: {
+  info: WorkspaceInfo; trial: Trial; busy: boolean; dirty: boolean
+  dialog: StudyDialog; setDialog: (dialog: StudyDialog) => void
+}) {
   const [copied, setCopied] = useState(false)
   const { pending, error, advance } = useAdvance('task')
   const close = () => { if (!pending) setDialog(null) }

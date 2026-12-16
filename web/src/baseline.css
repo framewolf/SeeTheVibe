@@ -46,18 +46,31 @@
 .static-study .workbench[data-layout]:has(.baseline-guide) {
   grid-template-columns: minmax(0, 1fr) clamp(330px, 30vw, 410px); gap: 9px;
 }
-.baseline-guide .panel-heading { color: var(--violet-ink); font-size: 14px; }
-.baseline-guide .baseline-body { padding: 12px 14px; font-size: 13px; }
-.baseline-guide .baseline-steps li { column-gap: 7px; padding-block: 8px; align-items: center; }
-.baseline-guide .baseline-steps p { font-size: 12.5px; }
-.baseline-guide .button { font-size: 11.5px; padding: 5px 7px; }
-.baseline-guide .baseline-resources { flex-direction: column; }
-@media (min-width: 851px) {
-  .baseline-guide .baseline-steps li:has(button) { grid-template-columns: 23px minmax(0, 1fr) auto; }
-  .baseline-guide .baseline-steps p { grid-column: 2 / -1; }
-  .baseline-guide .baseline-steps :is(li > button, .baseline-copy) { grid-area: 1 / 3; }
-  .baseline-guide .baseline-steps .baseline-copy:has([role=status]) { grid-area: auto / 2 / auto / -1; }
+.baseline-guide .baseline-body { padding: 14px; font-size: 13px; width: 100%; }
+.baseline-current { padding: 14px; border: 1px solid #d9cdfa; border-radius: 10px; background: #f6f4ff; }
+.baseline-now { display: flex; align-items: center; gap: 8px; color: var(--violet-ink); font-weight: 700; font-size: 12px; }
+.baseline-now span { background: #e9e1ff; border-radius: 12px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+.baseline-current h2 { margin: 5px 0; font-size: 18px; letter-spacing: -.4px; }
+.baseline-current p { margin: 5px 0; color: #504961; }
+.baseline-current code { font: 600 12px var(--code-font); }
+.baseline-current .button { width: 100%; min-height: 35px; margin-top: 7px; font-size: 13px; }
+.baseline-order { display: flex; gap: 6px; align-items: center; margin: 16px 4px 6px; }
+.baseline-order span { margin-left: auto; font-size: 12px; color: var(--muted); }
+.baseline-jumps { padding: 0; margin: 0; list-style: none; }
+.baseline-jumps button {
+  display: flex; width: 100%; align-items: center; padding: 6px 9px; gap: 9px; border-radius: 7px;
+  background: none; border: none; color: #524e62; font-weight: 550;
 }
+.baseline-jumps button:hover { background: #f6f5fa; }
+.baseline-jumps button span {
+  width: 22px; line-height: 22px; border-radius: 50%; background: #f1f0f6; font-size: 12px; font-weight: 650;
+}
+.baseline-jumps button svg { margin-left: auto; color: #9993ab; }
+.baseline-jumps button[aria-current] { background: var(--violet-wash); color: var(--violet-ink); font-weight: 700; }
+.baseline-jumps button[aria-current] span { color: white; background: var(--violet); }
+.baseline-jumps button[aria-current] svg { color: inherit; }
+.baseline-guide .trial-goal { background: none; padding: 11px 4px; margin-top: 10px; border-top: 1px solid var(--line); border-radius: 0; }
+.baseline-guide .baseline-resources { padding-inline: 4px; }
 @media (max-height: 770px) {
   .baseline-dialog .baseline-body { padding-block: 12px; }
   .baseline-dialog .baseline-steps li { padding-block: 7px; }
@@ -66,15 +79,13 @@
   .static-study .workbench[data-layout]:has(.baseline-guide) {
     grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 5px;
   }
-  .baseline-guide { grid-row: 1; max-height: 30dvh; }
-  .baseline-guide .panel-heading { display: none; }
-  .baseline-guide .baseline-body { padding: 9px 12px; }
-  .baseline-guide .baseline-steps { display: flex; flex-wrap: wrap; gap: 6px; }
-  .baseline-guide .baseline-steps li { display: contents; }
-  .baseline-guide .baseline-steps li::before, .baseline-guide .baseline-steps :is(strong, p), .baseline-guide .baseline-resources { display: none; }
-  .baseline-guide .trial-goal { padding: 0; background: none; }
-  .baseline-guide .trial-goal strong { display: none; }
-  .baseline-guide .button { margin: 0; padding: 5px 7px; }
+  .baseline-guide { grid-row: 1; max-height: 34dvh; }
+  .baseline-guide .baseline-body { padding: 7px; }
+  .baseline-current { padding: 9px 12px; }
+  .baseline-current .baseline-now { float: right; }
+  .baseline-current h2 { font-size: 15px; margin: 0; }
+  .baseline-current p { clear: both; font-size: 12.5px; }
+  .baseline-current .button { margin-top: 4px; min-height: 32px; }
 }
 @media (max-width: 620px) {
   .baseline-dialog :is(.modal-heading, .modal-actions), .baseline-body { padding: 12px; }

@@ -6,7 +6,7 @@ import { track } from './log'
 import type { InputBatch, ReviewBrief, Run, WorkspaceInfo } from './types'
 import './review.css'
 
-export type ReviewView = 'brief' | 'report' | null
+export type ReviewView = 'intro' | 'brief' | 'report' | null
 type Props = {
   info: WorkspaceInfo; brief: ReviewBrief; view: ReviewView; onView: (view: ReviewView) => void
   run: Run | null; busy: boolean; recording: boolean; dirty: boolean; error: string
@@ -130,7 +130,7 @@ export function ReviewTools({ info, brief, view, onView, run, busy, recording, d
         {record}
       </>}
     </div>
-    {view && baseline && <BaselineBrief trial={trial} brief={brief} name={info.name} onClose={close} />}
+    {view && baseline && <BaselineBrief trial={trial} brief={brief} name={info.name} initial={view === 'intro'} onClose={close} />}
     {view && !baseline && <Modal className="review-dialog" title={report ? '실행 기록 · 모델 입력 비교' : 'Agent 변경 검토'} onClose={close}>
       <div className="review-content">
         <div className="review-kicker">{!trial && !report ? select : <strong>{project}</strong>}

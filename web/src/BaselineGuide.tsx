@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
-import { ArrowRight, Bot, Check, ClipboardList, Copy, FolderOpen, Map, Terminal } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Bot, Check, ChevronRight, ClipboardList, Copy, FolderOpen, Terminal } from 'lucide-react'
 import { Modal } from './Modal'
-import { TaskTimer } from './StudyPanel'
-import type { ReviewBrief, Trial } from './types'
+import { projectFiles, TaskTimer } from './StudyPanel'
+import type { GraphLocation, ReviewBrief, Trial } from './types'
 import './baseline.css'
 
 type GuideProps = { trial: Trial; brief: ReviewBrief }
@@ -28,37 +28,35 @@ function CopyAction({ command, value }: { command?: boolean; value: string }) {
   </div>
 }
 
-function Steps({ trial, brief, onFiles }: GuideProps & { onFiles?: () => void }) {
-  const compact = Boolean(onFiles)
+const steps = [
+  { id: 1, title: '코드 지도 열기' },
+  { id: 2, title: '파일 지도 보기' },
+  { id: 3, title: 'VS Code로 이동' },
+  { id: 4, title: '출력문 추가 및 재실행' },
+  { id: 5, title: '오류 수정 및 재검증' },
+  { id: 6, title: '과제 마치기' },
+] as const
+
+type Step = typeof steps[number]['id']
+
+function Overview({ trial, brief }: GuideProps) {
+  const descriptions = {
+    1: '프로젝트의 전체 구조와 각 부분의 역할을 살펴보세요.',
+    2: '파일과 연결선을 눌러 데이터 준비부터 모델 입력까지 따라가세요.',
+    3: '파일 → 폴더 열기에 경로를 붙여 넣고 관련 파일을 여세요.',
+    4: brief.task === 'A'
+      ? '모델에 실제로 전달된 검증 건수를 출력해 확인하세요.'
+      : '같은 검증 이미지의 픽셀 범위를 분할 직후와 모델 입력 직전에 비교하세요.',
+    5: '원인을 고쳐 저장하고 같은 명령으로 다시 실행해 전후를 비교하세요.',
+    6: '웹으로 돌아와 ‘과제 마치기’를 누르고 사용 후 설문에 답하세요.',
+  }
   return <ol className="baseline-steps">
-    <li>
-      <strong>웹에서 관련 파일 찾기</strong>
-      <p>{compact ? '파일을 누르면 지도 아래에 역할이 표시돼요.' : <>아래 <b>코드 지도 열기 → Files</b>에서 파일과 연결선을 눌러 보세요. 이 탭은 열어 두세요.</>}</p>
-      {onFiles && <button className="button" onClick={onFiles}><Map size={14} />파일 지도 보기</button>}
-    </li>
-    <li>
-      <strong>VS Code에서 폴더 열기</strong>
-      <p><b>파일 → 폴더 열기</b>에 복사한 경로를 붙여 넣으세요. {compact ? '지도에서 찾은 파일을 여세요.' : 'SSH라면 같은 서버에 연결된 창을 사용하세요.'}</p>
-      {trial.folder && <CopyAction value={trial.folder} />}
-    </li>
-    <li>
-      <strong>{compact ? '터미널에서 학습 실행' : 'VS Code 터미널에서 학습 실행'}</strong>
-      {trial.trainCommand ? <>
-        <p><b>터미널 → 새 터미널</b>에 실행 명령만 붙여 넣고 <kbd>Enter</kbd>를 누르세요.{!compact && ' 폴더 이동과 가상환경 선택이 포함돼요.'}</p>
-        <CopyAction command value={trial.trainCommand} />
-      </> : <p>작업 폴더에서 <b>터미널 → 새 터미널</b>을 열고 <code>python train.py</code>를 실행하세요.</p>}
-    </li>
-    <li>
-      <strong>모델 입력 확인 → 수정 → 저장 → 재실행</strong>
-      <p>{brief.task === 'A'
-        ? <>첫 줄의 <code>val</code>은 준비한 건수예요. 출력문이나 디버거로 모델이 실제 받은 검증 건수를 확인하세요.</>
-        : '출력문이나 디버거로 검증 이미지의 픽셀 범위를 데이터 분할 직후와 모델에 넣을 때 비교하세요.'}</p>
-      <p>{compact ? '수정 후 같은 명령으로 결과를 비교하세요.' : '입력 처리 코드를 고쳐 저장하고 같은 명령으로 전후를 비교하세요. 데이터 분할과 배치 크기는 유지하세요.'}</p>
-    </li>
-    <li>
-      <strong>브라우저로 돌아와 설문 제출</strong>
-      <p>완료하거나 시간이 끝나면 오른쪽 위 <b>과제 마치기 → 사용 후 설문으로</b>를 누르세요.{!compact && ' 미완성이어도 괜찮아요.'}</p>
-    </li>
+    {steps.map(({ id, title }) => <li key={id}>
+      <strong>{title}</strong>
+      <p>{descriptions[id]}</p>
+      {id === 3 && trial.folder && <CopyAction value={trial.folder} />}
+      {id === 4 && trial.trainCommand && <CopyAction command value={trial.trainCommand} />}
+    </li>)}
   </ol>
 }
 
@@ -72,7 +70,7 @@ function Resources({ trial, brief }: GuideProps) {
   </div>
 }
 
-export function BaselineBrief({ trial, brief, name, onClose }: GuideProps & { name: string; onClose: () => void }) {
+export function BaselineBrief({ trial, brief, name, initial, onClose }: GuideProps & { name: string; initial: boolean; onClose: () => void }) {
   return <Modal title="과제 안내 · 코드 지도와 VS Code" className="baseline-dialog" onClose={onClose}>
     <div className="baseline-body">
       <div className="baseline-meta">
@@ -82,22 +80,106 @@ export function BaselineBrief({ trial, brief, name, onClose }: GuideProps & { na
       <h2>{brief.task === 'A' ? '검증 데이터 80건이 모두 모델에 전달되도록 고치세요.' : '학습과 검증 이미지의 픽셀을 0~1로 한 번만 변환하도록 고치세요.'}</h2>
       <p className="baseline-lead">웹에서는 코드 구조를 살펴보세요. <b>VS Code에서 학습을 실행</b>하고 Agent의 설명과 다른 동작을 찾아 고치세요.</p>
       <div className="review-memo"><strong><Bot size={17} />Agent 작업 메모 <small>실험용 시나리오</small></strong><p>{brief.memo}</p></div>
-      <Steps trial={trial} brief={brief} />
+      <Overview trial={trial} brief={brief} />
       <Resources trial={trial} brief={brief} />
     </div>
     <div className="modal-actions">
-      <span>지도를 열어도 진행 순서와 복사 버튼을 다시 볼 수 있어요.</span>
-      <button className="button primary" onClick={onClose}>코드 지도 열기 <ArrowRight size={15} /></button>
+      <span>{initial ? '지도를 열면 2단계 ‘파일 지도 보기’가 강조돼요.' : '지도로 돌아가면 보던 단계에서 이어갈 수 있어요.'}</span>
+      <button className="button primary" onClick={onClose} data-dialog-focus>{initial ? '코드 지도 열기' : '지도로 돌아가기'} <ArrowRight size={15} /></button>
     </div>
   </Modal>
 }
 
-export function BaselineGuide({ trial, brief, onFiles }: GuideProps & { onFiles: () => void }) {
+type WalkthroughProps = GuideProps & {
+  location: GraphLocation
+  selectedFile?: string
+  onNavigate: (location: GraphLocation) => void
+  onFinish: () => void
+}
+
+export function BaselineGuide({ trial, brief, location, selectedFile, onNavigate, onFinish }: WalkthroughProps) {
+  const body = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [step, setStep] = useState<Step>(2)
+  const filesOpen = location.level === 'files' && location.scope === 'root'
+  const current = step === 1 && location.level !== 'components' ? 2 : step
+  const file = projectFiles.find(([path]) => path === selectedFile)
+  const sensor = brief.task === 'A'
+
+  function goTo(next: Step) {
+    if (next === 1) onNavigate({ scope: 'root', level: 'components' })
+    if (next === 2) onNavigate({ scope: 'root', level: 'files' })
+    setStep(next)
+    body.current?.scrollTo(0, 0)
+    heading.current?.focus({ preventScroll: true })
+  }
+  const nextButton = (label: string, next: Step) =>
+    <button className="button primary" onClick={() => goTo(next)}>{label}<ArrowRight size={15} /></button>
+
+  function action() {
+    switch (current) {
+      case 1:
+      case 2:
+        if (filesOpen) return <>
+          <p>파일을 누르면 연결선이 강조돼요. 데이터를 준비하는 파일과 모델에 전달하는 파일을 찾아보세요.</p>
+          {file && <p>선택한 파일 <b>{file[0]} · {file[1]}</b></p>}
+          {nextButton('다음 · VS Code에서 파일 여는 법', 3)}
+        </>
+        return <>
+          <p>{location.level === 'components'
+            ? '전체 구조를 살펴봤다면 파일 지도를 열어 보세요. 데이터가 준비되어 모델에 전달되는 경로를 찾는 단계예요.'
+            : '지금은 프로젝트의 일부만 보이고 있어요. 전체 파일 지도를 열어 다른 파일과의 연결을 확인하세요.'}</p>
+          {nextButton('파일 지도 보기', 2)}
+        </>
+      case 3:
+        return <>
+          <p>이 탭은 열어 두세요. VS Code의 <b>파일 → 폴더 열기</b>에 경로를 붙여 넣으세요. SSH라면 같은 서버에 연결하세요.</p>
+          <p>{file ? <><b>{file[0]}</b>부터 열고 연결된 파일의 코드를 확인하세요.</> : '지도에서 찾은 파일을 열어 실제 코드를 확인하세요.'}</p>
+          {trial.folder && <CopyAction value={trial.folder} />}
+          {nextButton('관련 파일을 열었어요', 4)}
+        </>
+      case 4:
+        return <>
+          <p>{sensor
+            ? <>첫 줄의 <code>val</code>은 준비한 건수예요. 검증 중 모델 호출 직전에 <code>print</code>로 각 묶음의 크기를 출력해 합계를 확인하세요.</>
+            : <>데이터 분할 직후와 모델 호출 직전에 <code>print</code>로 같은 검증 이미지의 픽셀 최솟값과 최댓값을 출력해 비교하세요.</>}</p>
+          <p>저장한 뒤 VS Code의 <b>터미널 → 새 터미널</b>에 {trial.trainCommand ? '복사한 실행 명령을 붙여 넣고' : <><code>python train.py</code>를 입력하고</>} Enter를 누르세요.</p>
+          {trial.trainCommand && <CopyAction command value={trial.trainCommand} />}
+          {nextButton('실제 입력을 확인했어요', 5)}
+        </>
+      case 5:
+        return <>
+          <p>데이터 분할과 배치 크기는 유지하고 입력 처리 오류를 고치세요. 저장 후 같은 명령으로 다시 실행하세요.</p>
+          <p>{sensor ? '검증 묶음의 합계가 80건인지 수정 전 출력과 비교하세요.' : '학습과 검증 이미지가 모두 한 번만 0~1로 변환되는지 수정 전 출력과 비교하세요.'}</p>
+          {trial.trainCommand && <CopyAction command value={trial.trainCommand} />}
+          {nextButton('수정 전후를 비교했어요', 6)}
+        </>
+      case 6:
+        return <>
+          <p>VS Code에서 수정한 파일을 저장하세요. 아래 버튼을 누른 뒤 확인 창에서 <b>사용 후 설문으로</b>를 선택하세요.</p>
+          <button className="button primary" onClick={onFinish}>과제 마치기<ArrowRight size={15} /></button>
+        </>
+    }
+  }
+
   return <aside className="panel baseline-guide" aria-label="VS Code 과제 진행 순서">
-    <div className="panel-heading"><ClipboardList size={17} /><strong>VS Code 과제 진행 순서</strong></div>
-    <div className="baseline-body">
+    <div className="baseline-body" ref={body}>
+      <section className="baseline-current">
+        <div aria-live="polite">
+          <div className="baseline-now">지금 할 일 <span>{current} / {steps.length}</span></div>
+          <h2 ref={heading} tabIndex={-1}>{current === 2 && filesOpen ? '파일 간 연결 확인' : steps[current - 1].title}</h2>
+        </div>
+        <div key={current}>{action()}</div>
+      </section>
+      <div className="baseline-order"><ClipboardList size={16} /><strong>전체 순서</strong><span>단계를 눌러 이동하세요</span></div>
+      <ol className="baseline-jumps">
+        {steps.map(({ id, title }) => <li key={id}>
+          <button onClick={() => goTo(id)} aria-current={id === current ? 'step' : undefined}>
+            <span>{id}</span>{title}<ChevronRight size={15} />
+          </button>
+        </li>)}
+      </ol>
       <div className="trial-goal"><strong>완료 기준</strong>{brief.goal}</div>
-      <Steps trial={trial} brief={brief} onFiles={onFiles} />
       <Resources trial={trial} brief={brief} />
     </div>
   </aside>

@@ -12,7 +12,7 @@ import { GraphPanel } from './GraphPanel'
 import { PaneDivider } from './PaneDivider'
 import { QuickStart, hasSeenOnboarding, rememberOnboarding } from './QuickStart'
 import { startStudy, track } from './log'
-import { StudyBar, Survey } from './StudyPanel'
+import { StudyBar, Survey, type StudyDialog } from './StudyPanel'
 import { ReviewTools, type ReviewView } from './ReviewTools'
 import { BaselineGuide } from './BaselineGuide'
 import { indexRun, overlayAt } from './runOverlay'
@@ -64,7 +64,8 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
   const [help, setHelp] = useState(false)
   const [quickStart, setQuickStart] = useState(() => !workspace.trial && !workspace.review && !hasSeenOnboarding('guide'))
   const [attachmentTip, setAttachmentTip] = useState(() => !!workspace.trial || !!workspace.review || !hasSeenOnboarding('shortcut'))
-  const [reviewView, setReviewView] = useState<ReviewView>(workspace.review ? 'brief' : null)
+  const [reviewView, setReviewView] = useState<ReviewView>(workspace.review ? 'intro' : null)
+  const [studyDialog, setStudyDialog] = useState<StudyDialog>(workspace.trial && !workspace.review ? 'task' : null)
   const [notice, setNotice] = useState('')
   const [mobilePanel, setMobilePanel] = useState('map')
   const inlineGuide = useSyncExternalStore(watchLayout, () => singlePane.matches)
@@ -495,7 +496,8 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
       {info.review && <ReviewTools info={info} brief={info.review} view={reviewView} onView={setReviewView} run={run}
         busy={runState.recording || saving || applying || pending} dirty={dirty} {...runState}
         onRecord={() => showReviewStep()} onJump={showReviewStep} />}
-      {info.trial ? <StudyBar info={info} trial={info.trial} dirty={dirty} busy={runState.recording || saving || applying || pending} /> :
+      {info.trial ? <StudyBar info={info} trial={info.trial} dialog={studyDialog} setDialog={setStudyDialog}
+        dirty={dirty} busy={runState.recording || saving || applying || pending} /> :
         info.review ? null : example ? <ExamplePicker info={info} disabled={runState.recording || saving || applying || pending}
         onStart={() => {
           if (!info.initial) return
@@ -528,8 +530,9 @@ function App({ workspace }: { workspace: WorkspaceInfo }) {
           onStep={setStep} onRecord={() => void recordRun()} onAttach={item => attach(example ? { ...item, program } : item)}
           onShowEverywhere={() => navigate({ scope: 'root', level: 'files' })} />}
       </GraphPanel>
-      {baseline && info.trial && info.review && <BaselineGuide trial={info.trial} brief={info.review}
-        onFiles={() => navigate({ scope: 'root', level: 'files' })} />}
+      {baseline && info.trial && info.review && <BaselineGuide trial={info.trial} brief={info.review} location={graphLocation}
+        selectedFile={selected?.item.kind === 'file' ? selected.item.file : graphLocation.file}
+        onNavigate={navigate} onFinish={() => setStudyDialog('finish')} />}
       {layout === 'editor' && <PaneDivider left="map" right="source" label="Resize Architecture and Source"
         onResize={resizePanes} onResizing={setResizing} />}
       {hasSource && <Suspense fallback={<section id="workspace-source" className="panel source-panel" aria-label="Source editor"><div className="empty-source" role="status">Loading editor…</div></section>}>
